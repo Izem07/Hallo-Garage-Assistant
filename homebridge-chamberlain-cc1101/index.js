@@ -44,6 +44,9 @@ class HaloGarage {
     // Mode: talk to the Halo server (default) or run garage_door.py directly.
     this.scriptPath = this.config.scriptPath || null;
     this.apiUrl = this.config.apiUrl || (this.scriptPath ? null : "http://127.0.0.1:8080");
+    // Halo lets programs on the Pi in without signing in. Homebridge on another
+    // machine needs the Integration Token from Halo > Settings > Account.
+    this.authHeaders = this.config.token ? { Authorization: `Bearer ${String(this.config.token).trim()}` } : {};
     this.travelTime = Math.max(3, parseInt(this.config.doorTravelTime || 12, 10));
 
     const C = Characteristic;
@@ -190,7 +193,8 @@ class HaloGarage {
     const connect = () => {
       const url = new URL("/api/events", this.apiUrl);
       const req = http.get({ hostname: url.hostname, port: url.port || 80, path: url.pathname,
-        headers: { Accept: "text/event-stream" }, agent: false }, (res) => {
+        headers: { Accept: "text/event-stream", ...this.authHeaders }, agent: false }, (res) => {
+        if (res.statusCode === 401) this.log.warn("Halo refused the connection: set the Integration Token in this plugin's settings (Halo > Settings > Account).");
         if (res.statusCode !== 200) { res.resume(); return retryLater(); }
         retry = 1000;
         stopPolling();
@@ -238,7 +242,7 @@ class HaloGarage {
       const payload = body ? JSON.stringify(body) : "";
       const req = http.request({
         hostname: url.hostname, port: url.port || 80, path: url.pathname + url.search, method,
-        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) },
+        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload), ...this.authHeaders },
         agent: false,
       }, (res) => {
         let data = "";

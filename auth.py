@@ -1,0 +1,281 @@
+"""Halo sign-in: PINs, sessions and wrong-PIN protection, all checked on the Pi.
+
+Stored in halo_auth.json (owner-only file, never committed):
+  admin / guest      salted PBKDF2-SHA256 hashes of the PINs (the PINs themselves are never stored)
+  sessions           SHA-256 of each session token -> role, device, created, last seen
+  integration_token  for other programs/devices (ESPHome, a remote Homebridge)
+  action_key         signs the Close Door / Keep Open links in alerts
+"""
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+
+PBKDF2_ITERATIONS = 200_000
+MIN_PIN, MAX_PIN = 4, 32
+MAX_SESSIONS = 50
+SESSION_DAYS = 365
+FAILS_BEFORE_LOCK = 5
+LOCK_BASE_SEC = 30
+LOCK_MAX_SEC = 15 * 60
+ACTION_LINK_SEC = 6 * 3600          # alert buttons work for 6 hours
+
+
+class AuthError(Exception):
+    def __init__(self, message, code="auth_error", status=400, retry_after=None):
+        super().__init__(message)
+        self.code, self.status, self.retry_after = code, status, retry_after
+
+
+def _hash_pin(pin: str, salt: bytes = None, iterations: int = PBKDF2_ITERATIONS) -> dict:
+    salt = salt or secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, iterations)
+    return {"salt": salt.hex(), "hash": dk.hex(), "iterations": iterations}
+
+
+def _pin_matches(pin: str, rec: dict) -> bool:
+    if not rec:
+        return False
+    try:
+        dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), bytes.fromhex(rec["salt"]),
+                                 int(rec["iterations"]))
+        return hmac.compare_digest(dk.hex(), rec["hash"])
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def _token_id(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def check_pin_format(pin) -> str:
+    if not isinstance(pin, str):
+        raise AuthError("Enter a PIN", "bad_pin")
+    pin = pin.strip()
+    if not (MIN_PIN <= len(pin) <= MAX_PIN):
+        raise AuthError(f"PIN must be {MIN_PIN} to {MAX_PIN} characters", "bad_pin")
+    if len(set(pin)) == 1 or pin in ("1234", "12345", "123456", "0123", "4321", "9998"):
+        raise AuthError("That PIN is too easy to guess; choose another", "weak_pin")
+    return pin
+
+
+class AuthStore:
+    def __init__(self, path: str):
+        self.path = path
+        self.lock = threading.RLock()
+        self.data = {}
+        self.fails = {}          # client -> {"count", "locks", "until"}
+        self.load()
+
+    # ── storage ──────────────────────────────────────────────────────────────
+    def load(self):
+        with self.lock:
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.data = json.load(f)
+                if not isinstance(self.data, dict):
+                    self.data = {}
+            except (OSError, ValueError):
+                self.data = {}
+            changed = False
+            for key in ("integration_token", "action_key"):
+                if not self.data.get(key):
+                    self.data[key] = secrets.token_urlsafe(32)
+                    changed = True
+            if not isinstance(self.data.get("sessions"), dict):
+                self.data["sessions"] = {}
+                changed = True
+            if changed:
+                self._save()
+
+    def _save(self):
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, indent=2)
+        os.replace(tmp, self.path)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+
+    # ── state ────────────────────────────────────────────────────────────────
+    @property
+    def setup_required(self) -> bool:
+        return not self.data.get("admin")
+
+    @property
+    def guest_enabled(self) -> bool:
+        return bool(self.data.get("guest"))
+
+    def public(self, client: str = None) -> dict:
+        return {"setup_required": self.setup_required, "guest_enabled": self.guest_enabled,
+                "locked_for": self.locked_for(client) if client else 0}
+
+    def admin_info(self) -> dict:
+        with self.lock:
+            sess = self.data["sessions"].values()
+            return {"guest_enabled": self.guest_enabled,
+                    "sessions": {"admin": sum(1 for s in sess if s.get("role") == "admin"),
+                                 "guest": sum(1 for s in sess if s.get("role") == "guest")}}
+
+    # ── wrong-PIN protection ─────────────────────────────────────────────────
+    def locked_for(self, client: str) -> int:
+        f = self.fails.get(client)
+        return max(0, int(f["until"] - time.time() + 0.999)) if f else 0
+
+    def _fail(self, client: str):
+        f = self.fails.setdefault(client, {"count": 0, "locks": 0, "until": 0})
+        f["count"] += 1
+        if f["count"] >= FAILS_BEFORE_LOCK:
+            f["count"] = 0
+            f["until"] = time.time() + min(LOCK_MAX_SEC, LOCK_BASE_SEC * (2 ** f["locks"]))
+            f["locks"] += 1
+
+    def _check_locked(self, client: str):
+        wait = self.locked_for(client)
+        if wait:
+            raise AuthError(f"Too many wrong PINs. Try again in {wait} s.", "locked", 429, wait)
+
+    # ── sessions ─────────────────────────────────────────────────────────────
+    def _new_session(self, role: str, device: str) -> str:
+        token = secrets.token_urlsafe(32)
+        now = int(time.time())
+        sessions = self.data["sessions"]
+        sessions[_token_id(token)] = {"role": role, "device": (device or "Device")[:40],
+                                      "created": now, "last": now}
+        if len(sessions) > MAX_SESSIONS:         # drop the least recently used
+            for k, _ in sorted(sessions.items(), key=lambda kv: kv[1].get("last", 0))[:len(sessions) - MAX_SESSIONS]:
+                sessions.pop(k, None)
+        self._save()
+        return token
+
+    def session_role(self, token: str):
+        """Role for a session cookie, or None."""
+        if not token or len(token) > 100:
+            return None
+        sid = _token_id(token)
+        with self.lock:
+            s = self.data["sessions"].get(sid)
+            if not s:
+                return None
+            now = int(time.time())
+            if now - s.get("last", 0) > SESSION_DAYS * 86400:
+                self.data["sessions"].pop(sid, None)
+                self._save()
+                return None
+            if now - s.get("last", 0) > 86400:          # write at most once a day per session
+                s["last"] = now
+                self._save()
+            return s["role"]
+
+    def logout(self, token: str):
+        with self.lock:
+            if token and self.data["sessions"].pop(_token_id(token), None):
+                self._save()
+
+    def logout_all(self, keep_token: str = None, role: str = None):
+        """End sessions (all, or only one role), optionally keeping the caller's."""
+        keep = _token_id(keep_token) if keep_token else None
+        with self.lock:
+            self.data["sessions"] = {k: v for k, v in self.data["sessions"].items()
+                                     if k == keep or (role and v.get("role") != role)}
+            self._save()
+
+    # ── actions ──────────────────────────────────────────────────────────────
+    def setup(self, pin, device: str) -> str:
+        if not self.setup_required:
+            raise AuthError("An Admin PIN is already set", "already_set", 409)
+        pin = check_pin_format(pin)
+        with self.lock:
+            if not self.setup_required:
+                raise AuthError("An Admin PIN is already set", "already_set", 409)
+            self.data["admin"] = _hash_pin(pin)
+            self.data["sessions"] = {}
+            return self._new_session("admin", device)
+
+    def login(self, role: str, pin, client: str, device: str) -> str:
+        if role not in ("admin", "guest"):
+            raise AuthError("Choose Admin or Guest", "bad_role")
+        self._check_locked(client)
+        if self.setup_required:
+            raise AuthError("Set an Admin PIN first", "setup_required", 409)
+        rec = self.data.get(role)
+        if role == "guest" and not rec:
+            raise AuthError("Guest access is turned off", "guest_disabled", 403)
+        if not isinstance(pin, str) or not _pin_matches(pin.strip(), rec):
+            self._fail(client)
+            left = self.locked_for(client)
+            msg = (f"Too many wrong PINs. Try again in {left} s." if left else "Incorrect PIN. Please try again.")
+            raise AuthError(msg, "locked" if left else "wrong_pin", 429 if left else 401, left or None)
+        self.fails.pop(client, None)
+        with self.lock:
+            return self._new_session(role, device)
+
+    def change_admin_pin(self, current, new, keep_token: str, client: str):
+        self._check_locked(client)
+        if not isinstance(current, str) or not _pin_matches(current.strip(), self.data.get("admin")):
+            self._fail(client)
+            raise AuthError("Current PIN is incorrect", "wrong_pin", 401)
+        new = check_pin_format(new)
+        if _pin_matches(new, self.data.get("guest")):
+            raise AuthError("Admin and Guest PINs must be different", "same_pin")
+        with self.lock:
+            self.data["admin"] = _hash_pin(new)
+            self._save()
+        self.logout_all(keep_token=keep_token, role="admin")   # other admin devices sign in again
+
+    def set_guest_pin(self, pin):
+        """pin=None turns Guest off and signs out every guest."""
+        with self.lock:
+            if pin in (None, ""):
+                self.data["guest"] = None
+                self._save()
+                self.logout_all(role="guest")
+                return
+            pin = check_pin_format(pin)
+            if _pin_matches(pin, self.data.get("admin")):
+                raise AuthError("Guest PIN must be different from the Admin PIN", "same_pin")
+            self.data["guest"] = _hash_pin(pin)
+            self._save()
+            self.logout_all(role="guest")
+
+    # ── tokens for programs and alert buttons ────────────────────────────────
+    def integration_ok(self, token: str) -> bool:
+        return bool(token) and hmac.compare_digest(token.encode(), self.data["integration_token"].encode())
+
+    def integration_token(self) -> str:
+        return self.data["integration_token"]
+
+    def regenerate_integration_token(self) -> str:
+        with self.lock:
+            self.data["integration_token"] = secrets.token_urlsafe(32)
+            self._save()
+            return self.data["integration_token"]
+
+    def sign_action(self, path: str, now: float = None) -> str:
+        """Query string that lets this one alert button work without signing in."""
+        exp = int((now or time.time()) + ACTION_LINK_SEC)
+        sig = hmac.new(self.data["action_key"].encode(), f"{path}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+        return f"exp={exp}&sig={sig}"
+
+    def action_ok(self, path: str, exp, sig) -> bool:
+        try:
+            exp = int(exp)
+        except (TypeError, ValueError):
+            return False
+        if not sig or exp < time.time() or exp > time.time() + ACTION_LINK_SEC + 60:
+            return False
+        good = hmac.new(self.data["action_key"].encode(), f"{path}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+        return hmac.compare_digest(good.encode(), str(sig).encode())
+
+    def reset(self):
+        """Forget every PIN and session (run from the Pi's shell when a PIN is forgotten)."""
+        with self.lock:
+            self.data["admin"] = None
+            self.data["guest"] = None
+            self.data["sessions"] = {}
+            self._save()

@@ -21,6 +21,7 @@ Halo drives Chamberlain, LiftMaster and Craftsman openers with the **purple Lear
 * **Is the car home?** Two ceiling distance sensors measure what's parked below. A car is tall **and** wide, so a tall person is never mistaken for one. A Wyze motion sensor can give an estimate instead. Either way, you can correct it with a tap.
 * **Auto-close.** Closes the door after it's been left open, but only when the contact sensor confirms it's open, after a warning with **Keep Open**, and not while someone's moving in the garage.
 * **Sensors & bridge.** Pair Wyze sensors and choose what each one does from the app. If the USB bridge drops or is replugged, Halo reconnects it automatically.
+* **Real sign-in.** The Pi checks a PIN before anyone can use Halo. Admin has full control; an optional Guest PIN allows only the door, the light and live status. PINs are stored as salted hashes, and repeated wrong PINs lock sign-in for a while.
 * **Remote lock.** While it is on, every door command is refused, including from HomeKit.
 * **Apple Home & Siri.** Bundled Homebridge plugin exposes the door and the light.
 
@@ -140,6 +141,36 @@ Open `http://<PI_IP>:8080` on any phone, tablet or computer on your network. Wit
 | **Device** | Remote ID and rolling code, a **radio health check** (Check Radio Now), CC1101 registers, door and motion sensor battery and signal, pairing guides, rolling-code resync, RF test, new remote ID, appearance |
 
 **Add to iPhone Home Screen:** open the URL in Safari → **Share** → **Add to Home Screen**. Halo then launches full screen with its own icon, like a native app.
+
+**Changing the icon:** replace the images in `web/` (or run `python tools/make_icons.py web`). Halo tags every icon link with a fingerprint of the images, so phones can't keep showing a cached old icon. iOS never updates an icon that's already on the Home Screen, though: **delete the old Halo icon and add it again**. If it still looks old, clear Safari's data for the Pi (Settings > Safari > Advanced > Website Data) first.
+
+### Signing in
+
+The first time you open Halo it asks you to **choose an Admin PIN** (4 to 32 digits or letters). Do this right after installing or updating: until a PIN is set, whoever opens Halo first chooses it. After that, every request is checked by the Pi, not the page:
+
+* **Admin** can do everything. **Guest** (off until you set a Guest PIN in **Settings > Account > Guest Access**) can open and close the door, use the light, tap Keep Open and see live status. Guests can't change settings, pairing or the remote lock, and they don't see the remote's codes.
+* Signing in gives the device a session cookie that the page itself can't read. It stays signed in (for up to a year of not being used) until you **Sign Out**. **Sign Out All Devices** ends every session, for example after losing a phone.
+* **Changing the Admin PIN** signs out other Admin devices. Setting a new Guest PIN, or turning Guest off, signs out every guest.
+* After **5 wrong PINs** sign-in pauses for 30 s, then 1, 2, 4... up to 15 minutes, per device address.
+* PINs are stored only as salted PBKDF2-SHA256 hashes in `halo_auth.json` (owner-only, never committed). Use the **https** address when you can, so the PIN isn't sent in plain text over Wi-Fi.
+
+**What doesn't need a sign-in:**
+
+* **Programs on the Pi itself**, such as Homebridge or a script calling `http://127.0.0.1:8080`. Requests that come through a proxy (with `X-Forwarded-For` and similar headers) don't count as local.
+* **Alert buttons.** **Close Door** and **Keep Open** in ntfy and Halo notifications carry a signed link that works for 6 hours and only for that one action.
+* **MQTT and the Wyze sensors**, which talk to Halo through the local broker, not the web server.
+* **Other devices or programs** (an ESPHome sensor posting to `/api/sensor`, Homebridge on another computer) send the **Integration Token** from **Settings > Account** as the header `Authorization: Bearer <token>`. It works like an Admin sign-in for the API, so keep it private; **Replace Token** cancels the old one.
+
+**Forgot the Admin PIN?** On the Pi:
+
+```bash
+sudo systemctl stop halo            # or garage-door, whatever your service is called
+cd ~/Garage-Door-Opener-Cloner      # the Halo folder
+python3 web_server.py --reset-auth
+sudo systemctl start halo
+```
+
+Then open Halo and choose a new PIN. `python3 web_server.py --show-token` prints the Integration Token.
 
 ### Configuration (`remote_config.json`)
 Halo keeps the rolling code in this file. Optional keys:
@@ -286,6 +317,10 @@ A motion sensor sees **movement and warm bodies**, not a parked car, so it can't
 | Motion **before** the door opened, none **after** it closed | Someone got in and drove out: **car away** |
 | No motion before opening, motion **after** it closed | Someone drove in and got out: **car in the garage** |
 | Motion before **and** after, or none at all | Someone walked through: **no change** |
+
+Motion that starts while the door is open and is still going when it closes (the sensor stays "active" while you get out) counts as **after**, so a car driving in is recognized even though the sensor never sends a fresh trigger.
+
+**Test Motion Sensor** (Settings > Sensors & Car) checks that the sensor, the bridge and Halo are talking: tap it and wave at the sensor within 45 s. It can't tell you whether a car is parked; nothing can force a motion sensor to see a car that isn't moving.
 
 It's an estimate, so you can tap **Car** in the app to correct it at any time. For the estimate to work:
 * **Mount it at the back of the bay**, about 2 m up on the back wall or the wall beside the car, **facing the driver's door and the path to the house door**.
@@ -435,6 +470,8 @@ Add to `"accessories"` in Homebridge's `config.json` (or use the plugin's settin
 ```
 
 `127.0.0.1` works when Homebridge's container uses host networking (`--net=host`). Otherwise use the Pi's home-network IP.
+
+**Sign-in:** with host networking (or Homebridge installed directly on the Pi), Halo sees Homebridge as a program on the Pi and needs nothing more. If Homebridge's log says *Halo refused the connection*, Homebridge is in a separate container network or on another computer: copy the token from **Halo > Settings > Account > Integration Token** into the plugin's **Integration Token** setting (`"token": "..."` in `config.json`).
 
 What you get in Apple Home:
 
@@ -631,8 +668,16 @@ Global flags: `--config`, `--spi-bus`, `--spi-device`, `--mode fifo|async`, `--g
 
 ## REST API
 
+Every endpoint except `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` and `/api/auth/logout` needs a signed-in session, the Integration Token (`Authorization: Bearer <token>`), or a request from the Pi itself (see **Signing in**). Without one Halo answers **401**; a Guest asking for an Admin-only endpoint gets **403**.
+
 | Endpoint | Method | Body | Description |
 | :--- | :--- | :--- | :--- |
+| `/api/auth/status` | GET | — | `setup_required`, `guest_enabled`, `signed_in`, `role` (no sign-in needed) |
+| `/api/auth/setup` | POST | `{"pin": "..."}` | First start only: set the Admin PIN and sign in |
+| `/api/auth/login` | POST | `{"role": "admin", "pin": "..."}` | Sign in as `admin` or `guest`. **401** wrong PIN, **429** locked (see `Retry-After`) |
+| `/api/auth/logout` · `/api/auth/logout-all` | POST | — | Sign out this device / every device (all devices: Admin only) |
+| `/api/auth/pin` · `/api/auth/guest` | POST | `{"current", "new"}` · `{"pin": "..." or null}` | Change the Admin PIN / set or turn off the Guest PIN (Admin only) |
+| `/api/auth/token` · `/api/auth/token/regenerate` | GET · POST | — | Show / replace the Integration Token (Admin only) |
 | `/api/status` | GET | — | Full state: door, light, sensor, lock, radio, recent events |
 | `/api/events` | GET | — | Server-Sent Events: a full status object on every change, keep-alive every 15 s |
 | `/api/logs` | GET | — | Last 50 events |

@@ -40,6 +40,7 @@ from urllib.parse import urlparse, parse_qs
 from cc1101 import CC1101, RadioError
 from security_plus import generate_burst_bytes, generate_burst_bits
 from remote_manager import RemoteManager
+from auth import AuthStore, AuthError
 
 logger = logging.getLogger("Halo")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -411,6 +412,7 @@ def parse_motion_payload(data):
 
 # Motion history for the car estimator (epoch seconds of motion starts)
 _motion_times = deque(maxlen=500)
+_motion_clears = deque(maxlen=500)   # when the sensor went back to "no motion"
 CAR_PRE_SEC = 120      # motion this long before the door opened -> someone was inside
 CAR_POST_SKIP = 5      # ignore motion right after closing (door panels settling)
 CAR_POST_SEC = 120     # motion this long after the door closed -> someone got out
@@ -434,6 +436,8 @@ def ingest_motion(data: dict, source: str):
         if active:
             m["last_motion"] = _now_iso()
             _motion_times.append(now)
+        elif was:
+            _motion_clears.append(now)
     if active != was:
         notify_change()
     return active
@@ -871,6 +875,16 @@ def _motion_between(a: float, b: float) -> bool:
     return any(a <= t <= b for t in _motion_times)
 
 
+def _active_through(start_after: float, t: float) -> bool:
+    """Motion that began after start_after was still active at t. A Wyze sensor stays
+    "active" for a while and sends nothing new, so a car that drives in and keeps the
+    sensor busy past the close never produces a fresh motion start."""
+    starts = [x for x in _motion_times if x <= t]
+    if not starts or starts[-1] < start_after:
+        return False
+    return not any(starts[-1] < c <= t for c in _motion_clears)
+
+
 def estimate_car(opened: float, closed: float, now: float = None):
     """
     Decide car presence after one door cycle (open -> close).
@@ -885,7 +899,7 @@ def estimate_car(opened: float, closed: float, now: float = None):
     end = min(now or time.time(), closed + CAR_POST_SEC)
     pre = _motion_between(opened - CAR_PRE_SEC, opened - 0.001)
     during = _motion_between(opened, closed)
-    post = _motion_between(closed + CAR_POST_SKIP, end)
+    post = _motion_between(closed + CAR_POST_SKIP, end) or _active_through(opened, closed + CAR_POST_SKIP)
     if pre and not post:
         set_car("away", "estimate", "Motion before the door opened, none after it closed")
         return "away"
@@ -1849,16 +1863,20 @@ def send_notification(title: str, message: str, priority: str = "default",
     if n["app_url"]:
         headers["Click"] = n["app_url"]
         if close_action:
-            headers["Actions"] = f"http, Close Door, {n['app_url']}/api/close?source=Notification, method=POST, clear=true"
+            headers["Actions"] = (f"http, Close Door, {signed_action_url(n['app_url'], '/api/close', 'source=Notification')}, "
+                                  "method=POST, clear=true")
         if keep_open_action:
-            headers["Actions"] = f"http, Keep Open, {n['app_url']}/api/auto-close/hold, method=POST, clear=true"
+            headers["Actions"] = (f"http, Keep Open, {signed_action_url(n['app_url'], '/api/auto-close/hold')}, "
+                                  "method=POST, clear=true")
     url = f"{n['server']}/{n['topic']}"
     data = message.encode("utf-8")
     payload = {"title": title, "body": message, "url": "/", "tag": "halo-door", "actions": []}
     if close_action:
-        payload["actions"].append({"action": "close", "title": "Close Door", "url": "/api/close?source=Notification"})
+        payload["actions"].append({"action": "close", "title": "Close Door",
+                                   "url": signed_action_url("", "/api/close", "source=Notification")})
     if keep_open_action:
-        payload["actions"].append({"action": "keep", "title": "Keep Open", "url": "/api/auto-close/hold"})
+        payload["actions"].append({"action": "keep", "title": "Keep Open",
+                                   "url": signed_action_url("", "/api/auto-close/hold")})
     urgency = "high" if (close_action or keep_open_action) else "normal"
 
     def send_all():
@@ -1987,22 +2005,107 @@ _static_cache = {}
 _static_lock = threading.Lock()
 
 
+ICON_FILES = ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
+              "favicon-32x32.png", "icon.svg")
+TEMPLATED = ("index.html", "manifest.json")
+
+
+def _icon_version() -> str:
+    """Fingerprint of the icon files. Icon links carry it (?v=...), so when the icon changes the
+    address changes too, and iPhones fetch the new icon instead of reusing a cached old one."""
+    h = hashlib.md5()
+    for name in ICON_FILES:
+        try:
+            with open(os.path.join(WEB_DIR, name), "rb") as f:
+                h.update(f.read())
+        except OSError:
+            pass
+    return h.hexdigest()[:10]
+
+
 def get_static(file_path: str):
     """Return (body, gzipped_body_or_None, content_type, etag), cached by mtime."""
-    mtime = os.path.getmtime(file_path)
+    templated = os.path.basename(file_path) in TEMPLATED
+    stamp = os.path.getmtime(file_path)
+    if templated:
+        stamp = (stamp,) + tuple(os.path.getmtime(os.path.join(WEB_DIR, n)) if os.path.exists(os.path.join(WEB_DIR, n))
+                                 else 0 for n in ICON_FILES)
     with _static_lock:
         hit = _static_cache.get(file_path)
-        if hit and hit[0] == mtime:
+        if hit and hit[0] == stamp:
             return hit[1]
     with open(file_path, "rb") as f:
         body = f.read()
+    if templated:
+        body = body.replace(b"__ICON_V__", _icon_version().encode())
     ext = os.path.splitext(file_path)[1].lower()
     gz = gzip.compress(body, 9) if ext in COMPRESSIBLE and len(body) > 512 else None
     etag = '"' + hashlib.md5(body).hexdigest()[:16] + '"'
     entry = (body, gz, MIME.get(ext, "application/octet-stream"), etag)
     with _static_lock:
-        _static_cache[file_path] = (mtime, entry)
+        _static_cache[file_path] = (stamp, entry)
     return entry
+
+
+# ── Sign-in (see auth.py) ──────────────────────────────────────────────────────
+AUTH_FILE = os.path.join(BASE_DIR, "halo_auth.json")
+_auth_store = None
+_auth_init_lock = threading.Lock()
+
+
+def get_auth() -> AuthStore:
+    global _auth_store
+    if _auth_store is None:
+        with _auth_init_lock:
+            if _auth_store is None:
+                _auth_store = AuthStore(AUTH_FILE)
+    return _auth_store
+
+
+# What a guest may do: watch, open/close, light, keep-open, alerts on their phone
+GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key"}
+GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
+              "/api/push/subscribe", "/api/push/unsubscribe"}
+ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
+AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
+COOKIE_TLS, COOKIE_PLAIN = "__Host-halo", "halo_session"
+_own_ips = {"ips": set(), "at": 0.0}
+
+
+def own_ips() -> set:
+    """Addresses of this Pi: a request from one of them comes from a program on the Pi."""
+    if time.monotonic() - _own_ips["at"] > 60:
+        ips = {"127.0.0.1", "::1"}
+        try:
+            ips.add(get_local_ip())
+        except Exception:
+            pass
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None):
+                ips.add(info[4][0])
+        except OSError:
+            pass
+        _own_ips.update(ips=ips, at=time.monotonic())
+    return _own_ips["ips"]
+
+
+def signed_action_url(base: str, path: str, query: str = "") -> str:
+    sig = get_auth().sign_action(path)
+    return f"{base}{path}?{query + '&' if query else ''}{sig}"
+
+
+def redact_for_guest(st: dict) -> dict:
+    """Guests see the door, light and car, not codes or alert setup."""
+    st = dict(st)
+    for k in ("fixed_code", "rolling_code"):
+        st[k] = 0
+    for k in ("fixed_code_hex", "rolling_code_hex"):
+        st[k] = "hidden"
+    n = st.get("notifications")
+    if isinstance(n, dict):
+        st["notifications"] = {k: v for k, v in n.items() if k not in ("topic", "app_url", "server", "icon_url")}
+    st["duplicates"] = {"others": [], "self_unit": None}
+    return st
 
 
 # ── HTTP handler ───────────────────────────────────────────────────────────────
@@ -2022,14 +2125,16 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
 
-    def send_json(self, data: dict, status_code: int = 200):
+    def send_json(self, data: dict, status_code: int = 200, headers: dict = None):
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self._cors()
         self.end_headers()
         self.wfile.write(body)
@@ -2052,10 +2157,73 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
 
+    # ── who is asking ────────────────────────────────────────────────────────
+    def _tls(self) -> bool:
+        return isinstance(self.connection, ssl.SSLSocket)
+
+    def _session_token(self):
+        raw = self.headers.get("Cookie") or ""
+        want = COOKIE_TLS if self._tls() else COOKIE_PLAIN
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == want and v:
+                return v.strip()
+        return None
+
+    def _from_this_pi(self) -> bool:
+        """A program on the Pi (Homebridge, scripts), not a browser or a proxy in front of Halo."""
+        if self.client_address[0] not in own_ips():
+            return False
+        return not any(self.headers.get(h) for h in
+                       ("Origin", "Referer", "X-Forwarded-For", "Forwarded", "X-Real-IP", "Tailscale-User-Login"))
+
+    def _identify(self):
+        """Sets self.role: admin, guest, integration, local or None; self.token: session token."""
+        self.token = self._session_token()
+        self.role = get_auth().session_role(self.token) if self.token else None
+        if self.role:
+            return
+        self.token = None
+        authz = self.headers.get("Authorization") or ""
+        if authz[:7].lower() == "bearer " and get_auth().integration_ok(authz[7:].strip()):
+            self.role = "integration"
+        elif self._from_this_pi():
+            self.role = "local"
+
+    def _allowed(self, method: str, path: str) -> bool:
+        """Checks access; sends the 401/403 itself and returns False when refused."""
+        if self.role in ("admin", "integration", "local"):
+            return True
+        if self.role == "guest":
+            if path in (GUEST_GET if method == "GET" else GUEST_POST):
+                return True
+            self.send_json({"success": False, "code": "admin_only",
+                            "error": "Only an Admin can do that. Sign in as Admin in Settings."}, 403)
+            return False
+        if method == "POST" and path in ACTION_LINK_PATHS:
+            q = parse_qs(urlparse(self.path).query)
+            if get_auth().action_ok(path, (q.get("exp") or [None])[-1], (q.get("sig") or [None])[-1]):
+                self.role = "action"
+                return True
+        self.send_json({"success": False, "code": "auth_required", "error": "Sign in to Halo first."}, 401)
+        return False
+
+    def _status_for_role(self) -> dict:
+        st = build_status(self.remote_mgr, self.radio)
+        return redact_for_guest(st) if self.role == "guest" else st
+
     def do_GET(self):
         path = urlparse(self.path).path
+        if path.startswith("/api/"):
+            self._identify()
+            if path == "/api/auth/status":
+                return self.handle_auth_status()
+            if not self._allowed("GET", path):
+                return
+        if path == "/api/auth/token":
+            return self.handle_auth_token({})
         if path == "/api/status":
-            return self.send_json(build_status(self.remote_mgr, self.radio))
+            return self.send_json(self._status_for_role())
         if path == "/api/events":
             return self.handle_events()
         if path == "/api/push/key":
@@ -2076,7 +2244,32 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             data = {}
         for k, v in parse_qs(urlparse(self.path).query).items():   # e.g. ?source=Notification
-            data.setdefault(k, v[-1])
+            if k not in ("exp", "sig"):
+                data.setdefault(k, v[-1])
+
+        self._identify()
+        auth_route = {
+            "/api/auth/setup": self.handle_auth_setup,
+            "/api/auth/login": self.handle_auth_login,
+            "/api/auth/logout": self.handle_auth_logout,
+            "/api/auth/logout-all": self.handle_auth_logout_all,
+            "/api/auth/pin": self.handle_auth_pin,
+            "/api/auth/guest": self.handle_auth_guest,
+            "/api/auth/token": self.handle_auth_token,
+            "/api/auth/token/regenerate": self.handle_auth_token_regenerate,
+        }.get(path)
+        if auth_route:
+            if path not in AUTH_OPEN and self.role != "admin":
+                return self.send_json({"success": False, "code": "admin_only",
+                                       "error": "Sign in as Admin to change sign-in settings."}, 403)
+            try:
+                return auth_route(data)
+            except AuthError as e:
+                extra = {"Retry-After": str(e.retry_after)} if e.retry_after else None
+                return self.send_json({"success": False, "code": e.code, "error": str(e),
+                                       "retry_after": e.retry_after}, e.status, extra)
+        if not self._allowed("POST", path):
+            return
 
         route = {
             "/api/toggle": self.handle_toggle,
@@ -2152,6 +2345,73 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    # ── sign-in endpoints ────────────────────────────────────────────────────
+    def _cookie(self, token: str = None) -> dict:
+        name = COOKIE_TLS if self._tls() else COOKIE_PLAIN
+        if token:
+            attrs = f"{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={365 * 86400}"
+        else:
+            attrs = f"{name}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+        return {"Set-Cookie": attrs + ("; Secure" if self._tls() else "")}
+
+    def _device(self, data) -> str:
+        return str(data.get("device") or self.headers.get("User-Agent") or "Device")[:40]
+
+    def handle_auth_status(self):
+        a = get_auth()
+        r = {"success": True, **a.public(self.client_address[0]), "https": self._tls(),
+             "signed_in": self.role in ("admin", "guest"), "role": self.role}
+        if self.role == "admin":
+            r.update(a.admin_info())
+        self.send_json(r)
+
+    def handle_auth_setup(self, data: dict):
+        token = get_auth().setup(data.get("pin"), self._device(data))
+        add_log("Sign-in", "Admin PIN set up", True)
+        self.send_json({"success": True, "role": "admin"}, headers=self._cookie(token))
+
+    def handle_auth_login(self, data: dict):
+        role = str(data.get("role") or "admin")
+        try:
+            token = get_auth().login(role, data.get("pin"), self.client_address[0], self._device(data))
+        except AuthError as e:
+            if e.code in ("wrong_pin", "locked"):
+                add_log("Sign-in", f"Wrong {role} PIN from {self.client_address[0]}", False)
+            raise
+        add_log("Sign-in", f"{role.title()} signed in on {self._device(data)}", True)
+        self.send_json({"success": True, "role": role}, headers=self._cookie(token))
+
+    def handle_auth_logout(self, data: dict):
+        get_auth().logout(self.token)
+        self.send_json({"success": True}, headers=self._cookie(None))
+
+    def handle_auth_logout_all(self, data: dict):
+        get_auth().logout_all(keep_token=self.token if data.get("keep_this") else None)
+        add_log("Sign-in", "Signed out all devices", True)
+        hdr = None if data.get("keep_this") else self._cookie(None)
+        self.send_json({"success": True}, headers=hdr)
+
+    def handle_auth_pin(self, data: dict):
+        get_auth().change_admin_pin(data.get("current"), data.get("new"), self.token, self.client_address[0])
+        add_log("Sign-in", "Admin PIN changed; other Admin devices signed out", True)
+        self.send_json({"success": True})
+
+    def handle_auth_guest(self, data: dict):
+        pin = data.get("pin")
+        get_auth().set_guest_pin(pin if pin else None)
+        add_log("Sign-in", "Guest PIN set" if pin else "Guest access turned off", True)
+        self.send_json({"success": True, "guest_enabled": get_auth().guest_enabled})
+
+    def handle_auth_token(self, data: dict):
+        if self.role != "admin":
+            return self.send_json({"success": False, "code": "admin_only", "error": "Admin only"}, 403)
+        self.send_json({"success": True, "token": get_auth().integration_token()})
+
+    def handle_auth_token_regenerate(self, data: dict):
+        t = get_auth().regenerate_integration_token()
+        add_log("Sign-in", "Integration token replaced", True)
+        self.send_json({"success": True, "token": t})
+
     # Server-Sent Events: push full status on every change, heartbeat otherwise
     def handle_events(self):
         self.send_response(200)
@@ -2167,10 +2427,11 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 with _change:
                     _change.wait_for(lambda: _version != last, timeout=SSE_HEARTBEAT_SEC)
                     v = _version
+                if self.token and not get_auth().session_role(self.token):
+                    break                               # signed out: stop the live feed
                 if v != last:
                     last = v
-                    msg = "data: " + json.dumps(build_status(self.remote_mgr, self.radio),
-                                                separators=(",", ":")) + "\n\n"
+                    msg = "data: " + json.dumps(self._status_for_role(), separators=(",", ":")) + "\n\n"
                 else:
                     msg = ": ping\n\n"
                 self.wfile.write(msg.encode("utf-8"))
@@ -2989,6 +3250,9 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
         logger.warning("[Time] No time-zone database found; install it with: sudo apt install tzdata "
                        "(or pip install tzdata). Times fall back to UTC until then.")
     init_push()
+    a = get_auth()
+    if a.setup_required:
+        logger.info("[Sign-in] No Admin PIN yet: open Halo and choose one now.")
     PUSH["subject"] = str(remote_mgr.config.get("push_subject") or PUSH["subject"])
     saved_n = remote_mgr.config.get("notifications") or {}
     with _notify_lock:
@@ -3085,7 +3349,18 @@ if __name__ == "__main__":
     parser.add_argument("--spi-device", type=int, default=0)
     parser.add_argument("--mode", choices=["fifo", "async"], default="fifo")
     parser.add_argument("--gdo0", type=int, default=24)
+    parser.add_argument("--reset-auth", action="store_true",
+                        help="Forget all PINs and sign everyone out, then exit (stop Halo first)")
+    parser.add_argument("--show-token", action="store_true", help="Print the integration token, then exit")
     args = parser.parse_args()
+    if args.reset_auth:
+        get_auth().reset()
+        print("Halo sign-in reset: every PIN is forgotten and everyone is signed out.")
+        print("Start Halo again and open it to choose a new Admin PIN.")
+        sys.exit(0)
+    if args.show_token:
+        print(get_auth().integration_token())
+        sys.exit(0)
     run_server(host=args.host, port=args.port, config_path=args.config,
                spi_bus=args.spi_bus, spi_device=args.spi_device,
                tx_mode=args.mode, gdo0_gpio=args.gdo0)

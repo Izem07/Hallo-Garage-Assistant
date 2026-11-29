@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Halo</title>
-<link rel="icon" type="image/svg+xml" href="/icon.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/icon.svg?v=__ICON_V__">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=__ICON_V__">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=__ICON_V__">
+<link rel="manifest" href="/manifest.json?v=__ICON_V__">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -145,6 +145,37 @@ button.row:active,a.row:active{background:var(--fill)}
 .row .val.mono{font-family:var(--mono);font-size:15px;letter-spacing:0}
 .row .chev{color:var(--label3);font-size:14px;margin-right:-4px}
 .row.tint .lbl{color:var(--blue)}
+.row.destructive .lbl{color:var(--red)}
+/* Settings hub */
+.search-wrap{margin:12px 0 14px}
+.search-bar{display:flex;align-items:center;gap:8px;background:var(--fill);border-radius:11px;padding:0 12px;height:38px}
+.search-bar svg{color:var(--label2);width:17px;height:17px}
+.search-bar input{flex:1;border:0;outline:0;background:none;color:var(--label);font:16px/1.2 var(--font);min-width:0}
+.search-bar input::placeholder{color:var(--label2)}
+.search-bar input::-webkit-search-cancel-button{display:none}
+.search-clear{color:var(--blue);font-size:15px;padding:4px 2px}
+.search-clear[hidden]{display:none}
+.status-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.stat-pill{background:var(--cell);border-radius:14px;padding:11px 12px;box-shadow:var(--shadow);text-align:left;transition:transform .1s;min-width:0}
+.stat-pill:active{transform:scale(.97)}
+.stat-pill .k{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--label2);display:flex;align-items:center;gap:5px}
+.stat-pill .k i{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;flex:none}
+.stat-pill .k i.warn{background:var(--orange)}
+.stat-pill .k i.bad{background:var(--red)}
+.stat-pill .v{font-size:14px;font-weight:600;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list.hub .row{--inset:64px;min-height:60px}
+.list.hub .row .sq{width:34px;height:34px;border-radius:8px;font-size:19px}
+.list.hub .row .lbl{padding:12px 0}
+.row .lbl .title-line{font-weight:600}
+.list.highlight{animation:flashList 1.4s ease}
+@keyframes flashList{0%,25%{box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 45%,transparent)}100%{box-shadow:var(--shadow)}}
+/* Back button in sub-pages */
+.nav-back{position:absolute;left:8px;display:flex;align-items:center;gap:2px;color:var(--blue);font-size:17px;padding:6px 8px;border-radius:8px}
+.nav-back:active{opacity:.5}
+.nav-back svg{width:22px;height:22px;stroke-width:2.4;margin-left:-4px}
+.nav-back[hidden],.nav-role[hidden]{display:none}
+.navbar.in-sub{background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-color:var(--sep)}
+.navbar.in-sub .ttl{opacity:1}
 .list:not(.notify-on) .nmore{display:none!important}
 .list:not(.ac-on) .acmore{display:none!important}
 .list:not(.dist-on) .dmore,.list:not(.dist-on) #dReadings{display:none!important}
@@ -279,6 +310,15 @@ button.row:active,a.row:active{background:var(--fill)}
 .auth-pin-actions{display:flex;gap:8px;align-items:center}
 .btn-sm{height:42px;font-size:15px;flex:1;background:var(--blue);color:#fff;border-radius:10px;font-weight:600}
 .btn-text{color:var(--blue);font-size:14px;padding:0 8px;cursor:pointer}
+.auth-card [hidden]{display:none!important}
+.auth-setup{display:flex;flex-direction:column;text-align:left}
+.auth-setup .field{background:var(--cell2)}
+.auth-hint{font-size:12px;color:var(--label2);margin-top:10px;line-height:1.45;text-align:center}
+.token-box{font-family:var(--mono);font-size:13px;word-break:break-all;background:var(--cell);border-radius:12px;padding:14px 16px;margin:0 0 8px;user-select:all;-webkit-user-select:all}
+.sheet .btn+.btn{margin-top:8px}
+.btn[hidden],.row[hidden]{display:none}
+.btn.red{background:var(--red)}
+.btn.plain{background:var(--cell);color:var(--blue)}
 .pin-err{color:var(--red);font-size:12px;margin-top:6px;text-align:center}
 .auth-footer{margin-top:22px;font-size:12px;color:var(--label3);line-height:1.4}
 
@@ -309,6 +349,8 @@ button.row:active,a.row:active{background:var(--fill)}
   <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h3l2-6 4 12 3-9 2 3h6"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 19-7-7 7-7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
@@ -322,6 +364,7 @@ button.row:active,a.row:active{background:var(--fill)}
 
 <header class="navbar" id="navbar">
   <div class="inner">
+    <button class="nav-back" id="navBack" hidden onclick="go('device')" aria-label="Back to Device"><svg class="i"><use href="#i-back"/></svg><span>Device</span></button>
     <button class="nav-role" id="navRole" onclick="openProfileSheet()" title="Switch User Profile"><span class="role-dot" id="roleDot"></span><span id="roleName">Admin</span></button>
     <span class="ttl" id="navTitle">Home</span>
     <span class="conn" id="conn"><span class="dot"></span><span id="connText">Live</span></span>
@@ -408,33 +451,118 @@ button.row:active,a.row:active{background:var(--fill)}
   <main class="view" id="view-device" data-title="Device">
     <div class="large"><h1>Device</h1><p id="deviceSub">Halo Garage Module</p></div>
 
-    <div class="group-h">Virtual Remote</div>
-    <div class="list">
-      <div class="row"><span class="lbl">Remote ID</span><span class="val mono" id="dFixed">—</span></div>
-      <div class="row"><span class="lbl">Rolling Code</span><span class="val mono" id="dRolling">—</span></div>
-      <div class="row"><span class="lbl">Protocol</span><span class="val" id="dProto">Security+ 1.0</span></div>
-      <div class="row"><span class="lbl">Frequency</span><span class="val" id="dFreq">315 MHz</span></div>
-      <div class="row"><span class="lbl">Bursts per Press</span><span class="val" id="dRepeats">8</span></div>
+    <div class="search-wrap">
+      <div class="search-bar">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="settingsSearch" type="search" placeholder="Search settings" autocomplete="off" aria-label="Search settings">
+        <button class="search-clear" id="searchClear" hidden onclick="clearSearch()">Clear</button>
+      </div>
     </div>
 
-    <div class="group-h" id="systemSec">System</div>
-    <div class="list">
-      <div class="row"><span class="lbl">Halo Uptime<small>Time since Halo last started on the Pi</small></span><span class="val" id="sysUptime">—</span></div>
-      <div class="row"><span class="lbl">Halo Restarts<small>While this screen was open</small></span><span class="val" id="sysRestarts">0</span></div>
-      <div class="row"><span class="lbl">Connection Drops<small>Live link lost while Halo kept running</small></span><span class="val" id="sysDrops">0</span></div>
+    <div id="searchResultsWrap" hidden>
+      <div class="group-h">Matching Settings</div>
+      <div class="list icons" id="searchResultsList"></div>
     </div>
-    <div class="group-f" id="sysNote">If the uptime keeps resetting, Halo is restarting. If it stays up but drops keep rising, the Wi-Fi link is dropping (see README, Troubleshooting).</div>
 
-    <div class="group-h" id="radioSec">Radio</div>
-    <div class="list">
-      <div class="row"><span class="lbl">Health<small id="rSummary">Not checked yet</small></span><span class="val" id="rHealth">—</span></div>
-      <div class="row"><span class="lbl">Transceiver</span><span class="val" id="dRadio">—</span></div>
-      <div class="row"><span class="lbl">Chip</span><span class="val" id="dChip">—</span></div>
-      <div class="row"><span class="lbl">Frequency</span><span class="val" id="rFreq">—</span></div>
-      <div class="row"><span class="lbl">State</span><span class="val" id="dMarc">—</span></div>
-      <div id="rChecks"></div>
-      <button class="row tint" onclick="checkRadio()"><span class="lbl">Check Radio Now<small id="rChecked">Reads the CC1101 over SPI without changing anything</small></span></button>
+    <div id="deviceHubContent">
+      <div class="status-strip">
+        <button class="stat-pill" onclick="go('dev-system')"><div class="k"><i id="pillRadioDot"></i>Radio</div><div class="v" id="pillRadioVal">...</div></button>
+        <button class="stat-pill" onclick="go('dev-system')"><div class="k"><i id="pillBridgeDot"></i>Bridge</div><div class="v" id="pillBridgeVal">...</div></button>
+        <button class="stat-pill" onclick="go('dev-alerts')"><div class="k"><i id="pillAlertDot"></i>Alerts</div><div class="v" id="pillAlertVal">...</div></button>
+      </div>
+
+      <div class="group-h">Configuration</div>
+      <div class="list icons hub">
+        <button class="row" onclick="go('dev-alerts')">
+          <span class="sq" style="background:var(--orange);color:#fff"><svg class="i"><use href="#i-bell"/></svg></span>
+          <span class="lbl"><div class="title-line">Alerts &amp; Auto-Close</div><small id="sub-alerts"></small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+        <button class="row" onclick="go('dev-sensors')">
+          <span class="sq" style="background:var(--green);color:#fff"><svg class="i"><use href="#i-sensor"/></svg></span>
+          <span class="lbl"><div class="title-line">Sensors &amp; Car Detection</div><small id="sub-sensors"></small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+        <button class="row" onclick="go('dev-rf')">
+          <span class="sq" style="background:var(--indigo);color:#fff"><svg class="i"><use href="#i-garage"/></svg></span>
+          <span class="lbl"><div class="title-line">Remote &amp; RF Pairing</div><small id="sub-rf"></small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+      </div>
+
+      <div class="group-h">Hardware &amp; Preferences</div>
+      <div class="list icons hub">
+        <button class="row" onclick="go('dev-system')">
+          <span class="sq" style="background:var(--teal);color:#fff"><svg class="i"><use href="#i-antenna"/></svg></span>
+          <span class="lbl"><div class="title-line">Radio &amp; System Health</div><small id="sub-system"></small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+        <button class="row" onclick="go('dev-general')">
+          <span class="sq" style="background:var(--gray);color:#fff"><svg class="i"><use href="#i-moon"/></svg></span>
+          <span class="lbl"><div class="title-line">Date, Time &amp; Appearance</div><small id="sub-general"></small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+      </div>
+
+      <div class="group-h" id="acctSec">Account</div>
+      <div class="list">
+        <div class="row"><span class="lbl">Signed In As</span><span class="val" id="acctRole">Admin</span></div>
+        <button class="row admin-only" id="acctPinRow" onclick="openPinSheet()"><span class="lbl">Change Admin PIN</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+        <button class="row admin-only" id="acctGuestRow" onclick="openGuestSheet()"><span class="lbl">Guest Access</span><span class="val" id="acctGuestVal">Off</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+        <button class="row admin-only" id="acctTokenRow" onclick="openTokenSheet()"><span class="lbl">Integration Token</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+        <button class="row destructive" onclick="confirmSignOut()"><span class="lbl">Sign Out</span></button>
+        <button class="row destructive admin-only" id="acctAllRow" onclick="confirmSignOutAll()"><span class="lbl">Sign Out All Devices</span></button>
+      </div>
+      <div class="group-f" id="acctNote">Halo checks your PIN on the Pi. After 5 wrong PINs, sign-in pauses for a while.</div>
+
+    <div class="group-f" style="text-align:center;margin-top:28px">Halo · Smart Garage<br><span id="footer">Security+ 1.0 · 315 MHz</span></div>
     </div>
+  </main>
+
+  <main class="view" id="view-dev-alerts" data-title="Alerts &amp; Auto-Close" data-sub="true">
+    <div class="large"><h1>Alerts &amp; Auto-Close</h1><p>Auto-close, Halo notifications and ntfy</p></div>
+
+    <div class="group-h" id="autoCloseSec">Auto-Close</div>
+    <div class="list" id="acList">
+      <div class="row"><span class="lbl">Close If Left Open</span><label class="switch"><input type="checkbox" id="acEnabled" onchange="setAutoClose({enabled: this.checked})"></label></div>
+      <div class="row acmore" style="display:block;padding:10px 16px 6px"><span style="display:block">Close After</span>
+        <div class="seg" id="acSeg"><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button></div></div>
+    </div>
+    <div class="group-f" id="acNote">Halo warns you a minute before closing (Keep Open in the app or the alert), waits while there's motion in the garage, and only closes when the contact sensor confirms the door is open. Your opener's safety sensors must be working.</div>
+
+    <div class="group-h" id="pushSec">Halo Notifications</div>
+    <div class="list">
+      <div class="row"><span class="lbl">On This Device<small>Alerts from Halo itself, with the Halo icon</small></span><label class="switch"><input type="checkbox" id="pushThis" onchange="togglePush(this.checked)"></label></div>
+      <div class="row"><span class="lbl">Devices</span><span class="val" id="pushDevices">None yet</span></div>
+    </div>
+    <div class="group-f" id="pushNote">Turn this on on each phone that should get Halo notifications.</div>
+
+    <div class="group-h" id="notifySec">Door Alerts</div>
+    <div class="list">
+      <div class="row"><span class="lbl">Notify Me<small>Garage door only</small></span><label class="switch"><input type="checkbox" id="nEnabled" onchange="setNotify({enabled: this.checked})"></label></div>
+      <div class="row nmore"><span class="lbl">Send to ntfy<small>Keep ntfy alongside Halo notifications</small></span><label class="switch"><input type="checkbox" id="nNtfy" onchange="setNotify({ntfy: this.checked})"></label></div>
+      <div class="row nmore"><span class="lbl">When Opened</span><label class="switch"><input type="checkbox" id="nOpen" onchange="setNotify({on_open: this.checked})"></label></div>
+      <div class="row nmore"><span class="lbl">When Closed</span><label class="switch"><input type="checkbox" id="nClose" onchange="setNotify({on_close: this.checked})"></label></div>
+      <div class="row nmore" style="display:block;padding:10px 16px 6px"><span style="display:block">Left-Open Reminder</span>
+        <div class="seg" id="nLeftSeg"><button data-v="0">Off</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="30">30 min</button></div></div>
+      <button class="row nmore" onclick="copyTopic()"><span class="lbl">ntfy Topic<small id="nTopicHint">Tap to copy</small></span><span class="val mono" id="nTopic">—</span></button>
+      <a class="row nmore" id="nOpenLink" href="#" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="lbl">Open Topic in ntfy<small>Or open the ntfy app, tap +, and paste the topic</small></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <div class="row nmore"><span class="lbl">Last Alert</span><span class="val" id="nLast">None sent yet</span></div>
+      <button class="row nmore tint" onclick="testNotify()"><span class="lbl">Send Test Notification</span></button>
+    </div>
+    <div class="group-f bad" id="nError" hidden></div>
+    <div class="group-f" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (below) and/or the free <b>ntfy</b> app.</div>
+  </main>
+
+  <main class="view" id="view-dev-sensors" data-title="Sensors &amp; Car" data-sub="true">
+    <div class="large"><h1>Sensors &amp; Car</h1><p>Wyze sensors and car detection</p></div>
+
+    <div class="group-h" id="sensorsSec">Paired Sensors</div>
+    <div class="list icons" id="sensorList"></div>
+    <div class="list icons" style="margin-top:8px">
+      <button class="row tint" onclick="openSheet('addSensor')"><span class="sq" style="background:var(--green)"><svg class="i"><use href="#i-link"/></svg></span><span class="lbl">Add Sensor</span></button>
+    </div>
+    <div class="group-f">Tap a sensor to choose what it does: garage door contact, or car motion.</div>
 
     <div class="group-h" id="sensorSec">Contact Sensor</div>
     <div class="list">
@@ -456,7 +584,10 @@ button.row:active,a.row:active{background:var(--fill)}
       <div class="row"><span class="lbl">Last Motion</span><span class="val" id="mLast">—</span></div>
       <div class="row"><span class="lbl">Battery</span><span class="val" id="mBatt">—</span></div>
       <div class="row"><span class="lbl">Signal</span><span class="val" id="mRssi">—</span></div>
+      <button class="row" id="mTestRow" onclick="testMotion()"><span class="lbl" style="color:var(--blue)">Test Motion Sensor</span><span class="val" id="mTest"></span></button>
     </div>
+    <div class="group-f">The motion sensor only sees things moving, so it can't tell whether a parked car is there. Halo guesses from when motion happens around each door trip. Test checks that the sensor, bridge and Halo are talking.</div>
+
     <div class="group-h" id="distSec">Car Height &amp; Width Sensors</div>
     <div class="list" id="distList">
       <div class="row"><span class="lbl">Use Distance Sensors<small>Ceiling sensors measure what's parked below</small></span><label class="switch"><input type="checkbox" id="dEnabled" onchange="setDist({enabled: this.checked})"></label></div>
@@ -471,13 +602,47 @@ button.row:active,a.row:active{background:var(--fill)}
     <div class="group-f" id="distNote">A car is taller than 50 cm and wider than the setting above, so it sits under both sensors at once. A person is too narrow to cover both, so a tall person is never counted as a car.</div>
 
     <div class="group-f" id="carNote">Halo estimates whether the car is home from motion around each door cycle: motion before opening means someone drove out, motion after closing means someone got out. Tap Car to correct it.</div>
+  </main>
 
-    <div class="group-h" id="sensorsSec">Sensors</div>
-    <div class="list icons" id="sensorList"></div>
-    <div class="list icons" style="margin-top:8px">
-      <button class="row tint" onclick="openSheet('addSensor')"><span class="sq" style="background:var(--green)"><svg class="i"><use href="#i-link"/></svg></span><span class="lbl">Add Sensor</span></button>
+  <main class="view" id="view-dev-rf" data-title="Remote &amp; RF" data-sub="true">
+    <div class="large"><h1>Remote &amp; RF</h1><p>Opener pairing and rolling code</p></div>
+
+    <div class="group-h" id="sec-pairing">Pairing</div>
+    <div class="list icons">
+      <button class="row" onclick="openSheet('pairDoor')"><span class="sq" style="background:var(--indigo)"><svg class="i"><use href="#i-garage"/></svg></span><span class="lbl">Pair Door</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+      <button class="row" onclick="openSheet('pairLight')"><span class="sq" style="background:var(--yellow);color:#000"><svg class="i"><use href="#i-bulb"/></svg></span><span class="lbl">Pair Light</span><svg class="i chev"><use href="#i-chev"/></svg></button>
     </div>
-    <div class="group-f">Tap a sensor to choose what it does: garage door contact, or car motion.</div>
+
+    <div class="group-h" id="sec-vremote">Virtual Remote</div>
+    <div class="list">
+      <div class="row"><span class="lbl">Remote ID</span><span class="val mono" id="dFixed">—</span></div>
+      <div class="row"><span class="lbl">Rolling Code</span><span class="val mono" id="dRolling">—</span></div>
+      <div class="row"><span class="lbl">Protocol</span><span class="val" id="dProto">Security+ 1.0</span></div>
+      <div class="row"><span class="lbl">Frequency</span><span class="val" id="dFreq">315 MHz</span></div>
+      <div class="row"><span class="lbl">Bursts per Press</span><span class="val" id="dRepeats">8</span></div>
+    </div>
+
+    <div class="group-h" id="sec-rfmaint">Maintenance</div>
+    <div class="list icons">
+      <button class="row" onclick="openSheet('sync')"><span class="sq" style="background:var(--blue)"><svg class="i"><use href="#i-sync"/></svg></span><span class="lbl">Resync Rolling Code</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+      <button class="row" onclick="testRf()"><span class="sq" style="background:var(--orange)"><svg class="i"><use href="#i-wave"/></svg></span><span class="lbl">RF Test<small>3 s of test bursts for an SDR</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
+      <button class="row" onclick="confirmReset()"><span class="sq" style="background:var(--red)"><svg class="i"><use href="#i-key"/></svg></span><span class="lbl">New Remote ID<small>Requires re-pairing</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
+    </div>
+  </main>
+
+  <main class="view" id="view-dev-system" data-title="Radio &amp; System" data-sub="true">
+    <div class="large"><h1>Radio &amp; System</h1><p>CC1101 radio, Wyze bridge and Halo</p></div>
+
+    <div class="group-h" id="radioSec">Radio</div>
+    <div class="list">
+      <div class="row"><span class="lbl">Health<small id="rSummary">Not checked yet</small></span><span class="val" id="rHealth">—</span></div>
+      <div class="row"><span class="lbl">Transceiver</span><span class="val" id="dRadio">—</span></div>
+      <div class="row"><span class="lbl">Chip</span><span class="val" id="dChip">—</span></div>
+      <div class="row"><span class="lbl">Frequency</span><span class="val" id="rFreq">—</span></div>
+      <div class="row"><span class="lbl">State</span><span class="val" id="dMarc">—</span></div>
+      <div id="rChecks"></div>
+      <button class="row tint" onclick="checkRadio()"><span class="lbl">Check Radio Now<small id="rChecked">Reads the CC1101 over SPI without changing anything</small></span></button>
+    </div>
 
     <div class="group-h" id="bridgeSec">Wyze Bridge</div>
     <div class="list">
@@ -488,49 +653,17 @@ button.row:active,a.row:active{background:var(--fill)}
     </div>
     <div class="group-f" id="bNote">Sensors stay paired inside the bridge, so they come back on their own after a reconnect.</div>
 
-    <div class="group-h">Pairing</div>
-    <div class="list icons">
-      <button class="row" onclick="openSheet('pairDoor')"><span class="sq" style="background:var(--indigo)"><svg class="i"><use href="#i-garage"/></svg></span><span class="lbl">Pair Door</span><svg class="i chev"><use href="#i-chev"/></svg></button>
-      <button class="row" onclick="openSheet('pairLight')"><span class="sq" style="background:var(--yellow);color:#000"><svg class="i"><use href="#i-bulb"/></svg></span><span class="lbl">Pair Light</span><svg class="i chev"><use href="#i-chev"/></svg></button>
-    </div>
-
-    <div class="group-h">Maintenance</div>
-    <div class="list icons">
-      <button class="row" onclick="openSheet('sync')"><span class="sq" style="background:var(--blue)"><svg class="i"><use href="#i-sync"/></svg></span><span class="lbl">Resync Rolling Code</span><svg class="i chev"><use href="#i-chev"/></svg></button>
-      <button class="row" onclick="testRf()"><span class="sq" style="background:var(--orange)"><svg class="i"><use href="#i-wave"/></svg></span><span class="lbl">RF Test<small>3 s of test bursts for an SDR</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
-      <button class="row" onclick="confirmReset()"><span class="sq" style="background:var(--red)"><svg class="i"><use href="#i-key"/></svg></span><span class="lbl">New Remote ID<small>Requires re-pairing</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
-    </div>
-
-    <div class="group-h" id="autoCloseSec">Auto-Close</div>
-    <div class="list" id="acList">
-      <div class="row"><span class="lbl">Close If Left Open</span><label class="switch"><input type="checkbox" id="acEnabled" onchange="setAutoClose({enabled: this.checked})"></label></div>
-      <div class="row acmore" style="display:block;padding:10px 16px 6px"><span style="display:block">Close After</span>
-        <div class="seg" id="acSeg"><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button></div></div>
-    </div>
-    <div class="group-f" id="acNote">Halo warns you a minute before closing (Keep Open in the app or the alert), waits while there's motion in the garage, and only closes when the contact sensor confirms the door is open. Your opener's safety sensors must be working.</div>
-
-    <div class="group-h" id="notifySec">Door Alerts</div>
+    <div class="group-h" id="systemSec">System</div>
     <div class="list">
-      <div class="row"><span class="lbl">Notify Me<small>Garage door only</small></span><label class="switch"><input type="checkbox" id="nEnabled" onchange="setNotify({enabled: this.checked})"></label></div>
-      <div class="row nmore"><span class="lbl">Send to ntfy<small>Keep ntfy alongside Halo notifications</small></span><label class="switch"><input type="checkbox" id="nNtfy" onchange="setNotify({ntfy: this.checked})"></label></div>
-      <div class="row nmore"><span class="lbl">When Opened</span><label class="switch"><input type="checkbox" id="nOpen" onchange="setNotify({on_open: this.checked})"></label></div>
-      <div class="row nmore"><span class="lbl">When Closed</span><label class="switch"><input type="checkbox" id="nClose" onchange="setNotify({on_close: this.checked})"></label></div>
-      <div class="row nmore" style="display:block;padding:10px 16px 6px"><span style="display:block">Left-Open Reminder</span>
-        <div class="seg" id="nLeftSeg"><button data-v="0">Off</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="30">30 min</button></div></div>
-      <button class="row nmore" onclick="copyTopic()"><span class="lbl">ntfy Topic<small id="nTopicHint">Tap to copy</small></span><span class="val mono" id="nTopic">—</span></button>
-      <a class="row nmore" id="nOpenLink" href="#" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="lbl">Open Topic in ntfy<small>Or open the ntfy app, tap +, and paste the topic</small></span><svg class="i chev"><use href="#i-chev"/></svg></a>
-      <div class="row nmore"><span class="lbl">Last Alert</span><span class="val" id="nLast">None sent yet</span></div>
-      <button class="row nmore tint" onclick="testNotify()"><span class="lbl">Send Test Notification</span></button>
+      <div class="row"><span class="lbl">Halo Uptime<small>Time since Halo last started on the Pi</small></span><span class="val" id="sysUptime">—</span></div>
+      <div class="row"><span class="lbl">Halo Restarts<small>While this screen was open</small></span><span class="val" id="sysRestarts">0</span></div>
+      <div class="row"><span class="lbl">Connection Drops<small>Live link lost while Halo kept running</small></span><span class="val" id="sysDrops">0</span></div>
     </div>
-    <div class="group-f bad" id="nError" hidden></div>
-    <div class="group-f" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (below) and/or the free <b>ntfy</b> app.</div>
+    <div class="group-f" id="sysNote">If the uptime keeps resetting, Halo is restarting. If it stays up but drops keep rising, the Wi-Fi link is dropping (see README, Troubleshooting).</div>
+  </main>
 
-    <div class="group-h" id="pushSec">Halo Notifications</div>
-    <div class="list">
-      <div class="row"><span class="lbl">On This Device<small>Alerts from Halo itself, with the Halo icon</small></span><label class="switch"><input type="checkbox" id="pushThis" onchange="togglePush(this.checked)"></label></div>
-      <div class="row"><span class="lbl">Devices</span><span class="val" id="pushDevices">None yet</span></div>
-    </div>
-    <div class="group-f" id="pushNote">Turn this on on each phone that should get Halo notifications.</div>
+  <main class="view" id="view-dev-general" data-title="Date, Time &amp; Appearance" data-sub="true">
+    <div class="large"><h1>Date, Time &amp; Appearance</h1><p>Clock and theme</p></div>
 
     <div class="group-h" id="tzSec">Date &amp; Time</div>
     <div class="list">
@@ -540,13 +673,12 @@ button.row:active,a.row:active{background:var(--fill)}
     </div>
     <div class="group-f" id="tzNote">Daylight saving time is applied automatically.</div>
 
-    <div class="group-h">Appearance</div>
+    <div class="group-h" id="sec-theme">Appearance</div>
     <div class="list"><div class="row" style="display:block;padding:6px 12px">
       <div class="seg" id="themeSeg">
         <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
       </div>
     </div></div>
-    <div class="group-f" style="text-align:center;margin-top:28px">Halo · Smart Garage<br><span id="footer">Security+ 1.0 · 315 MHz</span></div>
   </main>
 </div>
 
@@ -645,52 +777,88 @@ button.row:active,a.row:active{background:var(--fill)}
       <img src="/login-logo.png" alt="Halo" class="auth-logo">
       <div class="auth-badge">Halo Assistant</div>
     </div>
-    <h1 class="auth-title">Welcome Back</h1>
-    <p class="auth-subtitle">How can Halo assist you at the moment?</p>
+    <h1 class="auth-title" id="authTitle">Welcome Back</h1>
+    <p class="auth-subtitle" id="authSubtitle">Sign in to control your garage.</p>
 
-    <div class="auth-options">
-      <!-- Admin Option -->
+    <!-- First start: choose the Admin PIN -->
+    <div id="authSetup" class="auth-setup" hidden>
+      <div class="field"><input type="password" id="setupPin" placeholder="New Admin PIN" inputmode="numeric" maxlength="32" autocomplete="new-password"></div>
+      <div class="field"><input type="password" id="setupPin2" placeholder="Enter it again" inputmode="numeric" maxlength="32" autocomplete="new-password"></div>
+      <button class="btn" id="setupBtn" onclick="submitSetup()">Set PIN &amp; Sign In</button>
+      <div id="setupErr" class="pin-err" hidden></div>
+      <div class="auth-hint">Use 4 to 32 digits or letters, and avoid easy ones like 1234. Halo keeps only a scrambled copy on the Pi.</div>
+    </div>
+
+    <div class="auth-options" id="authOptions" hidden>
       <div class="auth-opt" id="optAdmin" onclick="selectAuthRole('admin')">
         <div class="auth-opt-icon admin">
           <svg class="i"><use href="#i-gear"/></svg>
         </div>
         <div class="auth-opt-info">
-          <div class="auth-opt-title">Admin Panel <span class="pill-badge">Full Control</span></div>
-          <div class="auth-opt-desc">Access all settings, RF pairing, CC1101 diagnostics & device controls</div>
+          <div class="auth-opt-title">Admin <span class="pill-badge">Full Control</span></div>
+          <div class="auth-opt-desc">All settings, pairing, sensors and radio diagnostics</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
 
-      <!-- Admin PIN box -->
-      <div id="adminPinBox" class="admin-pin-box" hidden>
-        <div class="field" style="margin-bottom:8px">
-          <input type="password" id="adminPinInput" placeholder="Enter PIN" inputmode="numeric" maxlength="8">
-        </div>
-        <div class="auth-pin-actions">
-          <button class="btn btn-sm" onclick="loginAdmin()">Sign In as Admin</button>
-          <button class="btn-text" onclick="cancelAdminPin()">Cancel</button>
-        </div>
-        <div id="pinErr" class="pin-err" hidden>Incorrect PIN. Please try again.</div>
-      </div>
-
-      <!-- Guest Option -->
-      <div class="auth-opt" id="optGuest" onclick="loginGuest()">
+      <div class="auth-opt" id="optGuest" onclick="selectAuthRole('guest')" hidden>
         <div class="auth-opt-icon guest">
           <svg class="i"><use href="#i-garage"/></svg>
         </div>
         <div class="auth-opt-info">
-          <div class="auth-opt-title">Guest Access <span class="pill-badge green">Quick Control</span></div>
-          <div class="auth-opt-desc">Open & close garage door, toggle courtesy light & view live status</div>
+          <div class="auth-opt-title">Guest <span class="pill-badge green">Door &amp; Light</span></div>
+          <div class="auth-opt-desc">Open and close the door, use the light and see live status</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
+
+      <div id="adminPinBox" class="admin-pin-box" hidden>
+        <div class="field" style="margin-bottom:8px">
+          <input type="password" id="adminPinInput" placeholder="Admin PIN" inputmode="numeric" maxlength="32" autocomplete="current-password">
+        </div>
+        <div class="auth-pin-actions">
+          <button class="btn btn-sm" id="pinBtn" onclick="loginAdmin()">Sign In as Admin</button>
+          <button class="btn-text" onclick="cancelAdminPin()">Cancel</button>
+        </div>
+        <div id="pinErr" class="pin-err" hidden></div>
+      </div>
     </div>
 
-    <div class="auth-footer">
-      Your selection is saved on this device. You will stay signed in until you log out.
+    <div class="auth-footer" id="authFooter">
+      Your PIN is checked by Halo on the Pi. This device stays signed in until you sign out.
     </div>
   </div>
 </div>
+
+<section class="sheet" id="sheet-pin">
+  <div class="grab"></div>
+  <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Admin PIN</b><button onclick="submitPin()" style="font-weight:600">Save</button></div>
+  <div class="group-h" style="margin-top:12px">Current PIN</div>
+  <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="32" autocomplete="current-password"></div>
+  <div class="group-h">New PIN</div>
+  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New PIN"></div>
+  <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="Enter it again"></div>
+  <div class="group-f">Other devices signed in as Admin are signed out and need the new PIN. This device stays signed in.</div>
+</section>
+
+<section class="sheet" id="sheet-guest">
+  <div class="grab"></div>
+  <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Guest Access</b><button onclick="submitGuest()" style="font-weight:600">Save</button></div>
+  <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
+  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New Guest PIN"></div>
+  <div class="group-f">Guests can open and close the door, use the light and see live status. They can't change settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
+  <button class="btn red" id="guestOffBtn" style="margin-top:16px" onclick="guestOff()">Turn Off Guest Access</button>
+</section>
+
+<section class="sheet" id="sheet-token">
+  <div class="grab"></div>
+  <div class="sheet-h"><span></span><b>Integration Token</b><button onclick="closeAll()">Done</button></div>
+  <div class="group-h" style="margin-top:12px">Token</div>
+  <div class="token-box" id="tokenBox">Loading...</div>
+  <div class="group-f">For devices and programs that are not on the Pi, such as an ESPHome sensor or Homebridge on another computer. Send it as the header <b>Authorization: Bearer</b> followed by the token. Homebridge and scripts running on the Pi itself don't need it. Keep it private: it works like an Admin sign-in.</div>
+  <button class="btn plain" style="margin-top:16px" onclick="copyToken()">Copy Token</button>
+  <button class="btn red" onclick="replaceToken()">Replace Token</button>
+</section>
 
 <script>
 "use strict";
@@ -760,137 +928,362 @@ function setTheme(v) {
   if (v === "system") { document.documentElement.removeAttribute("data-theme"); localStorage.removeItem("halo-theme"); }
   else { document.documentElement.setAttribute("data-theme", v); localStorage.setItem("halo-theme", v); }
   document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("sel", b.dataset.v === v));
+  if (typeof renderGeneralSub === "function") renderGeneralSub();
 }
 $("themeSeg").onclick = e => e.target.dataset.v && setTheme(e.target.dataset.v);
 setTheme(localStorage.getItem("halo-theme") || "system");
 
-// ── Auth & Role Management ───────────────────────────
-let currentRole = localStorage.getItem("halo_role");
-const ADMIN_DEFAULT_PIN = "9998";
-
-function getAdminPin() {
-  return localStorage.getItem("halo_admin_pin") || ADMIN_DEFAULT_PIN;
-}
+// ── Sign-in (checked by Halo on the Pi) ──────────────
+// The page holds no PIN. Halo answers with a session cookie the page can't read,
+// and refuses every other request until then.
+let currentRole = null, authInfo = {}, pinRole = "admin", authBusy = false;
 
 function applyRole(role) {
   currentRole = role;
   const isGuest = role === "guest";
-  const roleNameEl = $("roleName");
-  const roleDotEl = $("roleDot");
-  const sideBadgeEl = $("sideRoleBadge");
   const deviceTabBtn = document.querySelector('#tabbar [data-tab="device"]');
-  
-  if (roleNameEl) roleNameEl.textContent = isGuest ? "Guest" : "Admin";
-  if (roleDotEl) roleDotEl.className = "role-dot " + (isGuest ? "guest" : "");
-  if (sideBadgeEl) sideBadgeEl.textContent = isGuest ? "Guest" : "Admin";
-
-  if (deviceTabBtn) {
-    deviceTabBtn.style.display = isGuest ? "none" : "";
-  }
-
-  if (isGuest && location.hash === "#device") {
-    go("home");
-  }
+  put("roleName", "text", isGuest ? "Guest" : "Admin");
+  if ($("roleDot")) $("roleDot").className = "role-dot " + (isGuest ? "guest" : "");
+  put("sideRoleBadge", "text", isGuest ? "Guest" : "Admin");
+  if (deviceTabBtn) deviceTabBtn.style.display = isGuest ? "none" : "";
+  if (isGuest && /^#(device|dev-)/.test(location.hash)) go("home");
+  put("acctRole", "text", isGuest ? "Guest" : "Admin");
+  document.querySelectorAll(".admin-only").forEach(e => { e.hidden = isGuest; });
+  renderAuthInfo();
 }
-
-function initAuth() {
-  const savedRole = localStorage.getItem("halo_role");
-  if (savedRole === "admin" || savedRole === "guest") {
-    $("authOverlay").classList.add("hidden");
-    applyRole(savedRole);
-  } else {
-    $("authOverlay").classList.remove("hidden");
-  }
-  $("adminPinInput").onkeydown = e => { if (e.key === "Enter") loginAdmin(); };
+function renderAuthInfo() {
+  put("acctGuestVal", "text", authInfo.guest_enabled ? "On" : "Off");
 }
-
+async function authSend(path, body = {}) {
+  let res;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), credentials: "same-origin", signal: withTimeout(15000) });
+  } catch { throw new Error("Can't reach Halo. Check your Wi-Fi."); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    const e = new Error(data.error || `HTTP ${res.status}`);
+    e.code = data.code; e.status = res.status;
+    throw e;
+  }
+  return data;
+}
+async function authStatus() {
+  const r = await fetch("/api/auth/status", { cache: "no-store", credentials: "same-origin", signal: withTimeout(5000) });
+  if (r.status === 404) throw Object.assign(new Error("old"), { old: true });
+  return r.json();
+}
+let authRetryT;
+async function initAuth() {
+  clearTimeout(authRetryT);
+  let info;
+  try { info = await authStatus(); }
+  catch (e) {
+    showAuthScreen(null, "Can't Reach Halo", e.old
+      ? "Halo on the Pi is older than this app. It restarts itself after an update; if not, restart it."
+      : "Check that this device is on your home Wi-Fi or Tailscale. Trying again...");
+    authRetryT = setTimeout(initAuth, 3000);
+    return;
+  }
+  authInfo = info;
+  if (info.signed_in) return enterApp(info.role);
+  showAuthScreen(info);
+}
+function showAuthScreen(info, title, note) {
+  currentRole = null;
+  disconnect();
+  closeAll();
+  const setup = !!(info && info.setup_required);
+  $("authTitle").textContent = title || (setup ? "Welcome to Halo" : "Welcome Back");
+  $("authSubtitle").textContent = note || (setup
+    ? "Choose an Admin PIN. Halo asks for it before anyone can control the garage or change settings."
+    : "Sign in to control your garage.");
+  $("authSetup").hidden = !info || !setup;
+  $("authOptions").hidden = !info || setup;
+  $("authFooter").hidden = !info;
+  $("optGuest").hidden = !(info && info.guest_enabled);
+  $("adminPinBox").hidden = true;
+  $("pinErr").hidden = true;
+  $("setupErr").hidden = true;
+  $("authOverlay").classList.remove("hidden");
+  if (setup) setTimeout(() => $("setupPin").focus(), 150);
+}
+function enterApp(role) {
+  ["setupPin", "setupPin2", "adminPinInput"].forEach(id => { $(id).value = ""; });
+  $("authOverlay").classList.add("hidden");
+  applyRole(role);
+  poll().then(connect);
+}
+async function refreshAuthInfo() {
+  try { authInfo = await authStatus(); renderAuthInfo(); } catch { /* offline; keep what we have */ }
+}
 function selectAuthRole(role) {
-  if (role === "admin") {
-    const pinBox = $("adminPinBox");
-    pinBox.hidden = false;
-    $("adminPinInput").value = "";
-    $("pinErr").hidden = true;
-    setTimeout(() => $("adminPinInput").focus(), 120);
-  } else {
-    loginGuest();
-  }
+  pinRole = role;
+  const box = $("adminPinBox");
+  $(role === "guest" ? "optGuest" : "optAdmin").after(box);
+  box.hidden = false;
+  $("adminPinInput").value = "";
+  $("adminPinInput").placeholder = role === "guest" ? "Guest PIN" : "Admin PIN";
+  $("pinBtn").textContent = role === "guest" ? "Sign In as Guest" : "Sign In as Admin";
+  $("pinErr").hidden = true;
+  setTimeout(() => $("adminPinInput").focus(), 120);
 }
-
 function cancelAdminPin() {
   $("adminPinBox").hidden = true;
   $("pinErr").hidden = true;
 }
-
-function loginAdmin() {
-  const inputPin = $("adminPinInput").value.trim();
-  const validPin = getAdminPin();
-  if (inputPin === validPin || (!validPin && !inputPin)) {
-    localStorage.setItem("halo_role", "admin");
-    $("authOverlay").classList.add("hidden");
-    applyRole("admin");
-    toast("Welcome! Signed in as Admin", true);
-  } else {
-    $("pinErr").hidden = false;
-    $("adminPinInput").focus();
-  }
+function showErr(id, msg) { $(id).textContent = msg; $(id).hidden = false; }
+async function loginAdmin() {            // signs in with the role picked above
+  if (authBusy) return;
+  const pin = $("adminPinInput").value.trim();
+  if (!pin) return showErr("pinErr", "Enter your PIN.");
+  authBusy = true; $("pinBtn").disabled = true;
+  try {
+    const d = await authSend("/api/auth/login", { role: pinRole, pin, device: deviceName() });
+    authInfo = { ...authInfo, signed_in: true, role: d.role };
+    enterApp(d.role);
+    refreshAuthInfo();
+    toast(`Signed in as ${d.role === "guest" ? "Guest" : "Admin"}`);
+  } catch (e) {
+    showErr("pinErr", e.message);
+    $("adminPinInput").select();
+    if (e.code === "guest_disabled" || e.code === "setup_required") initAuth();
+  } finally { authBusy = false; $("pinBtn").disabled = false; }
+}
+async function submitSetup() {
+  if (authBusy) return;
+  const a = $("setupPin").value.trim(), b = $("setupPin2").value.trim();
+  if (!a) return showErr("setupErr", "Choose a PIN.");
+  if (a !== b) return showErr("setupErr", "The two PINs don't match.");
+  authBusy = true; $("setupBtn").disabled = true;
+  try {
+    await authSend("/api/auth/setup", { pin: a, device: deviceName() });
+    authInfo = { setup_required: false, guest_enabled: false, signed_in: true, role: "admin" };
+    enterApp("admin");
+    toast("Admin PIN set. You're signed in.");
+  } catch (e) {
+    showErr("setupErr", e.message);
+    if (e.code === "already_set") setTimeout(initAuth, 1500);
+  } finally { authBusy = false; $("setupBtn").disabled = false; }
+}
+$("adminPinInput").addEventListener("keydown", e => e.key === "Enter" && loginAdmin());
+$("setupPin").addEventListener("keydown", e => e.key === "Enter" && $("setupPin2").focus());
+$("setupPin2").addEventListener("keydown", e => e.key === "Enter" && submitSetup());
+async function logout() {
+  try { await authSend("/api/auth/logout"); } catch { /* the session ends on this device either way */ }
+  initAuth();
+}
+// Halo refused a request because this device isn't signed in (any more).
+function needSignIn() {
+  if (currentRole === null) return;
+  initAuth();
 }
 
-function loginGuest() {
-  localStorage.setItem("halo_role", "guest");
-  $("authOverlay").classList.add("hidden");
-  applyRole("guest");
-  toast("Welcome! Signed in as Guest", true);
+// ── Settings search ──────────────────────────────────
+const SETTINGS_INDEX = [
+  ["Auto-Close", "Alerts & Auto-Close", "i-bell", "orange", "autoCloseSec", "auto close timer minutes left open"],
+  ["Halo Notifications", "Alerts & Auto-Close", "i-bell", "orange", "pushSec", "push web notifications iphone device"],
+  ["Door Alerts & ntfy", "Alerts & Auto-Close", "i-bell", "orange", "notifySec", "ntfy topic alert opened closed reminder test"],
+  ["Paired Sensors", "Sensors & Car", "i-sensor", "green", "sensorsSec", "wyze sensor pair add remove role"],
+  ["Contact Sensor", "Sensors & Car", "i-sensor", "green", "sensorSec", "door contact battery signal rename correct"],
+  ["Car & Motion Sensor", "Sensors & Car", "i-car", "blue", "motionSec", "car motion presence home away"],
+  ["Car Height & Width Sensors", "Sensors & Car", "i-car", "blue", "distSec", "distance ceiling calibrate height width"],
+  ["Pair Door & Light", "Remote & RF", "i-garage", "indigo", "sec-pairing", "pair learn button opener light wall console"],
+  ["Virtual Remote", "Remote & RF", "i-key", "indigo", "sec-vremote", "remote id rolling code frequency 315 security"],
+  ["Resync, RF Test & New Remote ID", "Remote & RF", "i-wave", "orange", "sec-rfmaint", "resync counter rf test sdr reset"],
+  ["CC1101 Radio", "Radio & System", "i-antenna", "teal", "radioSec", "cc1101 radio spi chip check health"],
+  ["Wyze Bridge", "Radio & System", "i-link", "green", "bridgeSec", "wyze bridge dongle reconnect restart"],
+  ["Uptime & Restarts", "Radio & System", "i-chip", "teal", "systemSec", "uptime restarts connection drops pi"],
+  ["Time Zone & 24-Hour Clock", "Date, Time & Appearance", "i-list", "gray", "tzSec", "time zone clock 24 hour dst military"],
+  ["Appearance", "Date, Time & Appearance", "i-moon", "gray", "sec-theme", "theme dark light mode"],
+  ["Sign Out & Admin PIN", "Account", "i-lock", "red", "acctSec", "sign out log out account pin password admin change"],
+  ["Guest Access", "Account", "i-lock", "red", "acctSec", "guest pin share family visitor access"],
+  ["Integration Token", "Account", "i-lock", "red", "acctSec", "token api esphome homebridge bearer integration key"],
+  ["Sign Out All Devices", "Account", "i-lock", "red", "acctSec", "sign out all devices sessions revoke lost phone"],
+];
+function runSearch() {
+  const raw = $("settingsSearch").value, q = raw.trim().toLowerCase();
+  $("searchClear").hidden = !q;
+  $("deviceHubContent").hidden = !!q;
+  $("searchResultsWrap").hidden = !q;
+  if (!q) return;
+  const words = q.split(/\s+/);
+  const hits = SETTINGS_INDEX.filter(([t, c, , , , k]) => words.every(w => (t + " " + c + " " + k).toLowerCase().includes(w)));
+  $("searchResultsList").innerHTML = hits.length ? hits.map(([t, c, ic, bg, sec]) =>
+    `<button class="row" onclick="jumpSetting('${sec}')"><span class="sq" style="background:var(--${bg})"><svg class="i"><use href="#${ic}"/></svg></span>
+      <span class="lbl"><div class="title-line">${esc(t)}</div><small>${esc(c)}</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>`).join("")
+    : `<div class="empty">No settings match "${esc(raw.trim())}"</div>`;
+}
+$("settingsSearch").addEventListener("input", runSearch);
+function clearSearch() { $("settingsSearch").value = ""; runSearch(); }
+function jumpSetting(sec) { clearSearch(); go(sec === "acctSec" ? "device" : "device", sec); }
+
+// ── Motion sensor walk test ──────────────────────────
+// A PIR sensor can't be triggered remotely: ask for a wave and wait for Halo to hear it.
+let motionTestT;
+function testMotion() {
+  if (!S || !S.motion) return;
+  clearInterval(motionTestT);
+  const before = S.motion.last_motion, until = Date.now() + 45000;
+  put("mTest", "text", "Wave at the sensor...");
+  motionTestT = setInterval(() => {
+    const m = S.motion || {};
+    if (m.last_motion && m.last_motion !== before) {
+      clearInterval(motionTestT);
+      put("mTest", "text", "Working");
+      toast("Motion sensor is working: Halo heard it");
+    } else if (Date.now() > until) {
+      clearInterval(motionTestT);
+      put("mTest", "text", "No motion heard");
+      toast(m.active ? "The sensor is still in its cool-down from earlier motion. Wait a minute with no movement, then test again."
+        : "Halo heard nothing. Check the sensor's battery and that the Wyze bridge is plugged in.", false);
+    }
+  }, 250);
 }
 
-function logout() {
-  localStorage.removeItem("halo_role");
-  $("adminPinBox").hidden = true;
-  $("pinErr").hidden = true;
-  $("authOverlay").classList.remove("hidden");
+// ── Account ──────────────────────────────────────────
+const confirmSignOut = () => confirmAction("Sign out of Halo?",
+  "You'll need your PIN to sign in again on this device.", "Sign Out", logout);
+const confirmSignOutAll = () => confirmAction("Sign out all devices?",
+  "Every phone and computer, including this one, will need a PIN to sign in again. Homebridge and the alert buttons keep working.",
+  "Sign Out All Devices", async () => {
+    try { await authSend("/api/auth/logout-all"); } catch (e) { return toast(e.message, false); }
+    initAuth();
+  });
+function openPinSheet() {
+  ["pinCur", "pinNew", "pinNew2"].forEach(id => { $(id).value = ""; });
+  openSheet("pin");
+  setTimeout(() => $("pinCur").focus(), 350);
+}
+async function submitPin() {
+  const current = $("pinCur").value.trim(), pin = $("pinNew").value.trim();
+  if (!current) return toast("Enter your current PIN", false);
+  if (!pin) return toast("Enter a new PIN", false);
+  if (pin !== $("pinNew2").value.trim()) return toast("The new PINs don't match", false);
+  try { await authSend("/api/auth/pin", { current, new: pin }); }
+  catch (e) { if (e.code === "auth_required") return needSignIn(); return toast(e.message, false); }
   closeAll();
+  toast("Admin PIN changed");
+  refreshAuthInfo();
+}
+function openGuestSheet() {
+  $("guestPin").value = "";
+  put("guestPinLbl", "text", authInfo.guest_enabled ? "New Guest PIN" : "Guest PIN");
+  $("guestOffBtn").hidden = !authInfo.guest_enabled;
+  openSheet("guest");
+  setTimeout(() => $("guestPin").focus(), 350);
+}
+async function submitGuest() {
+  const pin = $("guestPin").value.trim();
+  if (!pin) return toast("Enter a Guest PIN", false);
+  try { await authSend("/api/auth/guest", { pin }); } catch (e) { return toast(e.message, false); }
+  closeAll();
+  authInfo.guest_enabled = true; renderAuthInfo();
+  toast("Guest access on");
+}
+const guestOff = () => confirmAction("Turn off guest access?", "Anyone signed in as Guest is signed out.", "Turn Off",
+  async () => {
+    try { await authSend("/api/auth/guest", { pin: null }); } catch (e) { return toast(e.message, false); }
+    authInfo.guest_enabled = false; renderAuthInfo();
+    toast("Guest access off");
+  });
+async function openTokenSheet() {
+  $("tokenBox").textContent = "Loading...";
+  openSheet("token");
+  try {
+    const r = await fetch("/api/auth/token", { cache: "no-store", credentials: "same-origin", signal: withTimeout(5000) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    $("tokenBox").textContent = d.token;
+  } catch (e) { $("tokenBox").textContent = "Couldn't load the token: " + e.message; }
+}
+async function copyToken() {
+  try { await navigator.clipboard.writeText($("tokenBox").textContent); toast("Token copied"); }
+  catch { toast("Select the token and copy it", false); }
+}
+const replaceToken = () => confirmAction("Replace the integration token?",
+  "Devices using the current token stop working until you give them the new one.", "Replace", async () => {
+    try { const d = await authSend("/api/auth/token/regenerate"); $("tokenBox").textContent = d.token;
+      openSheet("token"); toast("New token made"); }
+    catch (e) { toast(e.message, false); }
+  });
+
+// ── Settings hub summaries ───────────────────────────
+function fmtUptime(u) {
+  if (u == null) return "";
+  return u < 60 ? `${u} s` : u < 3600 ? `${Math.floor(u / 60)} min` : u < 86400
+    ? `${Math.floor(u / 3600)} h ${Math.floor((u % 3600) / 60)} min` : `${Math.floor(u / 86400)} d ${Math.floor((u % 86400) / 3600)} h`;
+}
+function setPill(dotId, valId, text, level) {
+  put(valId, "text", text);
+  put(dotId, "class", level === "ok" ? "" : level);
+}
+function renderHub(d) {
+  const ac = d.auto_close || {}, n = d.notifications || {}, push = (n.push && n.push.devices) || [];
+  const channels = [];
+  if (push.length) channels.push("Push");
+  if (n.enabled && n.ntfy !== false && n.topic) channels.push("ntfy");
+  put("sub-alerts", "text", `${ac.enabled ? `Auto-close ${ac.minutes} min` : "Auto-close off"} · ${n.enabled && channels.length ? channels.join(" & ") + " on" : "Alerts off"}`);
+  setPill("pillAlertDot", "pillAlertVal", ac.enabled ? `On · ${ac.minutes}m` : n.enabled ? "On" : "Off", ac.enabled || n.enabled ? "ok" : "warn");
+
+  const sensors = (d.sensors || []).length, car = (d.car || {}).state;
+  put("sub-sensors", "text", `${sensors} sensor${sensors === 1 ? "" : "s"} · Door ${d.door.state.toLowerCase()} · ${car === "present" ? "Car in garage" : car === "away" ? "Car away" : "Car unknown"}`);
+  put("sub-rf", "text", `${d.protocol} · ${Number(d.frequency_mhz).toFixed(0)} MHz · Code ${Number(d.rolling_code).toLocaleString()}`);
+
+  const hw = d.hardware || {}, b = d.bridge || {};
+  const radioTxt = hw.is_simulation ? "Simulation" : hw.verified === false ? "Problem" : hw.verified ? "Verified" : "Checking";
+  setPill("pillRadioDot", "pillRadioVal", radioTxt, hw.is_simulation ? "warn" : hw.verified === false ? "bad" : hw.verified ? "ok" : "warn");
+  const bridgeTxt = { ok: "Connected", unplugged: "Unplugged", restarting: "Reconnecting", down: "Not responding", unknown: "Not detected" }[b.status] || "Unknown";
+  setPill("pillBridgeDot", "pillBridgeVal", bridgeTxt, b.status === "ok" ? "ok" : b.status === "down" || b.status === "unplugged" ? "bad" : "warn");
+  const radioSub = hw.is_simulation ? "Radio simulated" : hw.verified === false ? "Radio problem" : "CC1101 healthy";
+  put("sub-system", "text", `${radioSub} · Bridge ${bridgeTxt.toLowerCase()}${d.server ? " · Up " + fmtUptime(d.server.uptime_s) : ""}`);
+  renderGeneralSub(d);
+}
+function renderGeneralSub(d) {
+  d = d || S;
+  if (!d || !d.timezone) return;
+  const city = (d.timezone.name || "").split("/").pop().replace(/_/g, " ");
+  const theme = localStorage.getItem("halo-theme") || "system";
+  put("sub-general", "text", `${city} · ${d.timezone.clock_24h ? "24-hour" : "12-hour"} · ${theme[0].toUpperCase() + theme.slice(1)} theme`);
 }
 
 function openProfileSheet() {
   const isGuest = currentRole === "guest";
-  const actions = [
-    { label: "Switch Profile / Log Out", fn: logout, red: true }
-  ];
-  if (!isGuest) {
-    actions.unshift({
-      label: "Change Admin PIN",
-      fn: () => {
-        const cur = prompt("Enter new 4-digit Admin PIN:");
-        if (cur && cur.trim().length >= 4) {
-          localStorage.setItem("halo_admin_pin", cur.trim());
-          toast("Admin PIN updated successfully", true);
-        } else if (cur !== null) {
-          toast("PIN must be at least 4 digits", false);
-        }
-      }
-    });
-  }
-  actionSheet(
-    `Signed in as ${isGuest ? "Guest" : "Admin"}`,
-    isGuest
-      ? "Guest mode allows garage door and courtesy light controls. The Admin Panel is protected."
-      : "Admin mode grants full control of all device settings, radio pairing, and telemetry.",
-    actions
-  );
+  const actions = isGuest
+    ? [{ label: "Sign In as Admin", fn: logout }, { label: "Sign Out", fn: logout, red: true }]
+    : [{ label: "Account Settings", fn: () => go("device", "acctSec") }, { label: "Sign Out", fn: logout, red: true }];
+  actionSheet(`Signed in as ${isGuest ? "Guest" : "Admin"}`,
+    isGuest ? "Guests can use the door and light and see live status. Settings need the Admin PIN."
+            : "Admin has full control of Halo's settings, pairing and sensors.", actions);
 }
 
 // ── Navigation ───────────────────────────────────────
 function go(tab, anchor) {
-  if (currentRole === "guest" && tab === "device") tab = "home";
-  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + tab));
-  document.querySelectorAll("#tabbar button").forEach(b => b.classList.toggle("sel", b.dataset.tab === tab));
-  $("navTitle").textContent = $("view-" + tab).dataset.title;
-  if (anchor) $(anchor).scrollIntoView({ behavior: "smooth", block: "start" });
-  else window.scrollTo(0, 0);
+  // A section id anywhere in the settings opens the page that contains it.
+  const target = anchor && $(anchor);
+  if (target && target.closest(".view")) tab = target.closest(".view").id.slice(5);
+  if (!$("view-" + tab)) tab = "home";
+  let view = $("view-" + tab);
+  if (currentRole === "guest" && (tab === "device" || view.dataset.sub === "true")) { tab = "home"; view = $("view-home"); }
+  const isSub = view.dataset.sub === "true";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v === view));
+  document.querySelectorAll("#tabbar button").forEach(b => b.classList.toggle("sel", b.dataset.tab === (isSub ? "device" : tab)));
+  $("navBack").hidden = !isSub;
+  $("navRole").hidden = isSub;
+  $("navbar").classList.toggle("in-sub", isSub);
+  $("navTitle").textContent = view.dataset.title.replace(/&amp;/g, "&");
+  if (target && tab !== "home") {
+    target.scrollIntoView({ block: "center" });
+    const list = target.nextElementSibling;
+    if (list && list.classList.contains("list")) {
+      list.classList.remove("highlight"); void list.offsetWidth; list.classList.add("highlight");
+    }
+  } else window.scrollTo(0, 0);
   history.replaceState(null, "", "#" + tab);
 }
 $("tabbar").onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.tab); };
 addEventListener("scroll", () => $("navbar").classList.toggle("scrolled", scrollY > 38), { passive: true });
-if (["activity", "device"].includes(location.hash.slice(1))) go(location.hash.slice(1));
+if (location.hash.length > 1 && $("view-" + location.hash.slice(1))) go(location.hash.slice(1));
 
 // ── Sheets / toast ───────────────────────────────────
 function openSheet(name) { $("dim").classList.add("show"); $("sheet-" + name).classList.add("show");
@@ -932,6 +1325,7 @@ async function api(path, body = {}) {
       body: JSON.stringify(body), signal: withTimeout(8000) });
   } catch (e) { throw new Error(e.name === "TimeoutError" ? "Halo didn't respond. Check your Wi-Fi." : "Can't reach Halo"); }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.code === "auth_required") { needSignIn(); throw new Error("Signed out. Sign in again."); }
   if (res.status === 404 && (!data.code || data.code === "unknown_endpoint"))
     throw new Error("Halo on the Pi is older than this app. It restarts itself after an update; " +
                     "if it doesn't, run: sudo systemctl restart halo");
@@ -1470,6 +1864,8 @@ function render(d) {
   if (ac.needs_sensor) put("acNote", "text", "Auto-close needs the door contact sensor: Halo must see that the door is really open before sending a close. Pair one in Sensors.");
   tickAutoClose();
 
+  renderHub(d);
+
   // Door alerts
   const n = d.notifications || {};
   $("nEnabled").checked = !!n.enabled;
@@ -1513,7 +1909,6 @@ function render(d) {
   put("dProto", "text", d.protocol);
   put("dFreq", "text", `${Number(d.frequency_mhz).toFixed(2)} MHz`);
   put("dRepeats", "text", String(d.repeats));
-  put("deviceSub", "text", d.name);
   put("footer", "text", `${d.protocol} · ${d.frequency_mhz} MHz`);
 
   // Summary + connection
@@ -1582,11 +1977,16 @@ function tickSystem() {
   updateConn();
 }
 async function poll() {
-  try { const r = await fetch("/api/status", { cache: "no-store", signal: withTimeout(3000) }); if (r.ok) fromServer(await r.json()); }
+  if (currentRole === null) return;
+  try {
+    const r = await fetch("/api/status", { cache: "no-store", signal: withTimeout(3000) });
+    if (r.status === 401) return needSignIn();
+    if (r.ok) fromServer(await r.json());
+  }
   catch { updateConn(); }
 }
 function connect() {
-  if (es || document.hidden) return;
+  if (es || document.hidden || currentRole === null) return;
   if (!window.EventSource) { poll(); pollT = setInterval(poll, 3000); return; }
   es = new EventSource("/api/events");
   es.onmessage = e => { live = true; clearInterval(pollT); pollT = null; fromServer(JSON.parse(e.data)); };
@@ -1601,7 +2001,6 @@ addEventListener("online", () => { disconnect(); connect(); });
 function disconnect() { if (es) { es.close(); es = null; } clearInterval(pollT); pollT = null; live = false; }
 document.addEventListener("visibilitychange", () => document.hidden ? disconnect() : connect());
 initAuth();
-poll().then(connect);
 </script>
 </body>
 </html>

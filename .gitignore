@@ -64,3 +64,4 @@ push_subscriptions.json
 halo.crt
 halo.key
 halo.lock
+halo_auth.json
