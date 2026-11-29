@@ -471,7 +471,7 @@ Add to `"accessories"` in Homebridge's `config.json` (or use the plugin's settin
 
 `127.0.0.1` works when Homebridge's container uses host networking (`--net=host`). Otherwise use the Pi's home-network IP.
 
-**Sign-in:** with host networking (or Homebridge installed directly on the Pi), Halo sees Homebridge as a program on the Pi and needs nothing more. If Homebridge's log says *Halo refused the connection*, Homebridge is in a separate container network or on another computer: copy the token from **Halo > Settings > Account > Integration Token** into the plugin's **Integration Token** setting (`"token": "..."` in `config.json`).
+**Sign-in:** with host networking (or Homebridge installed directly on the Pi), Halo sees Homebridge as a program on the Pi and needs nothing more. If Homebridge's log says *Halo refused the connection*, Homebridge is in a separate container network or on another computer: copy the token from **Halo > Settings > Account > Integration Token** into the plugin's **Integration Token** setting (`"token": "..."` in `config.json`). **Copy Homebridge Settings** on that screen copies the whole accessory block, token included, ready to paste into Homebridge's Config. Halo also counts every address of the Pi (LAN, Tailscale, Docker) as local, so a Homebridge on the Pi works whichever of its addresses `apiUrl` uses. Use `http://127.0.0.1:8080` anyway, so Homebridge never depends on Tailscale. If Home shows **No Response** when you tap the door, Homebridge's log says what Halo answered.
 
 What you get in Apple Home:
 

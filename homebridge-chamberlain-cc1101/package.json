@@ -1,6 +1,6 @@
 {
   "name": "homebridge-chamberlain-cc1101",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Halo smart garage for Homebridge: Chamberlain Security+ 1.0 door & light via Raspberry Pi and CC1101",
   "license": "MIT",
   "keywords": [

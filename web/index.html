@@ -876,6 +876,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="token-box" id="tokenBox">Loading...</div>
   <div class="group-f">For devices and programs that are not on the Pi, such as an ESPHome sensor or Homebridge on another computer. Send it as the header <b>Authorization: Bearer</b> followed by the token. Homebridge and scripts running on the Pi itself don't need it. Keep it private: it works like an Admin sign-in.</div>
   <button class="btn plain" style="margin-top:16px" onclick="copyToken()">Copy Token</button>
+  <button class="btn plain" onclick="copyHomebridge()">Copy Homebridge Settings</button>
+  <div class="group-f">For Homebridge: tap Copy Homebridge Settings, then in the Homebridge UI open Config and replace the ChamberlainCC1101 block in "accessories" with it (or paste just the token into the plugin's Integration Token field). Restart Homebridge. It talks to Halo on the Pi itself, so Tailscale isn't involved.</div>
   <button class="btn red" onclick="replaceToken()">Replace Token</button>
 </section>
 
@@ -1232,6 +1234,13 @@ async function openTokenSheet() {
 async function copyToken() {
   try { await navigator.clipboard.writeText($("tokenBox").textContent); toast("Token copied"); }
   catch { toast("Select the token and copy it", false); }
+}
+async function copyHomebridge() {
+  const token = $("tokenBox").textContent;
+  const block = JSON.stringify({ accessory: "ChamberlainCC1101", name: "Garage Door",
+    apiUrl: "http://127.0.0.1:8080", lightName: "Garage Light", token }, null, 2);
+  try { await navigator.clipboard.writeText(block); toast("Homebridge settings copied"); }
+  catch { toast("Copy failed: select the token and copy it", false); }
 }
 const replaceToken = () => confirmAction("Replace the integration token?",
   "Devices using the current token stop working until you give them the new one.", "Replace", async () => {

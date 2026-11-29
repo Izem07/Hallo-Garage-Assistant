@@ -252,7 +252,9 @@ class HaloGarage {
           let parsed = {};
           try { parsed = JSON.parse(data || "{}"); } catch (e) { /* non-JSON */ }
           if (res.statusCode >= 200 && res.statusCode < 300) return resolve(parsed);
-          const err = new Error(parsed.error || `HTTP ${res.statusCode}`);
+          const err = new Error(res.statusCode === 401
+            ? "Halo refused Homebridge: paste the Integration Token (Halo > Settings > Account) into this plugin's settings"
+            : parsed.error || `HTTP ${res.statusCode}`);
           err.status = res.statusCode;
           reject(err);
         });

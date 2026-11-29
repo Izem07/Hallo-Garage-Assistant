@@ -2085,6 +2085,10 @@ def own_ips() -> set:
                 ips.add(info[4][0])
         except OSError:
             pass
+        try:   # every interface: LAN, Tailscale (100.x), Docker bridges
+            ips.update(subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2).stdout.split())
+        except (OSError, subprocess.SubprocessError):
+            pass
         _own_ips.update(ips=ips, at=time.monotonic())
     return _own_ips["ips"]
 
