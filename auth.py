@@ -16,7 +16,7 @@ import threading
 import time
 
 PBKDF2_ITERATIONS = 200_000
-MIN_PIN, MAX_PIN = 4, 32
+PIN_DIGITS = 6
 MAX_SESSIONS = 50
 SESSION_DAYS = 365
 FAILS_BEFORE_LOCK = 5
@@ -34,7 +34,7 @@ class AuthError(Exception):
 def _hash_pin(pin: str, salt: bytes = None, iterations: int = PBKDF2_ITERATIONS) -> dict:
     salt = salt or secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, iterations)
-    return {"salt": salt.hex(), "hash": dk.hex(), "iterations": iterations}
+    return {"salt": salt.hex(), "hash": dk.hex(), "iterations": iterations, "digits": len(pin)}
 
 
 def _pin_matches(pin: str, rec: dict) -> bool:
@@ -56,9 +56,9 @@ def check_pin_format(pin) -> str:
     if not isinstance(pin, str):
         raise AuthError("Enter a PIN", "bad_pin")
     pin = pin.strip()
-    if not (MIN_PIN <= len(pin) <= MAX_PIN):
-        raise AuthError(f"PIN must be {MIN_PIN} to {MAX_PIN} characters", "bad_pin")
-    if len(set(pin)) == 1 or pin in ("1234", "12345", "123456", "0123", "4321", "9998"):
+    if len(pin) != PIN_DIGITS or not pin.isdigit():
+        raise AuthError(f"PIN must be {PIN_DIGITS} digits", "bad_pin")
+    if len(set(pin)) == 1 or pin in ("123456", "654321", "012345", "123123"):
         raise AuthError("That PIN is too easy to guess; choose another", "weak_pin")
     return pin
 
@@ -119,6 +119,8 @@ class AuthStore:
     def public(self, client: str = None) -> dict:
         return {"setup_required": self.setup_required, "guest_enabled": self.guest_enabled,
                 "guest_open": self.guest_open,
+                # PINs set before 6-digit PINs: the keypad shows an OK key instead of auto-submitting
+                "pin6": {r: (self.data.get(r) or {}).get("digits") == PIN_DIGITS for r in ("admin", "guest")},
                 "locked_for": self.locked_for(client) if client else 0}
 
     def admin_info(self) -> dict:

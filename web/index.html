@@ -307,14 +307,8 @@ button.row:active,a.row:active{background:var(--fill)}
 .pill-badge{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;background:color-mix(in srgb,var(--blue) 18%,transparent);color:var(--blue)}
 .pill-badge.green{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
 .auth-chev{color:var(--label3);font-size:18px}
-.admin-pin-box{background:var(--fill);border-radius:14px;padding:14px;margin-top:4px}
-.admin-pin-box .field{background:var(--cell);margin-bottom:8px}
-.auth-pin-actions{display:flex;gap:8px;align-items:center}
-.btn-sm{height:42px;font-size:15px;flex:1;background:var(--blue);color:#fff;border-radius:10px;font-weight:600}
 .btn-text{color:var(--blue);font-size:14px;padding:0 8px;cursor:pointer}
 .auth-card [hidden]{display:none!important}
-.auth-setup{display:flex;flex-direction:column;text-align:left}
-.auth-setup .field{background:var(--cell2)}
 .auth-hint{font-size:12px;color:var(--label2);margin-top:10px;line-height:1.45;text-align:center}
 .token-box{font-family:var(--mono);font-size:13px;word-break:break-all;background:var(--cell);border-radius:12px;padding:14px 16px;margin:0 0 8px;user-select:all;-webkit-user-select:all}
 .sheet .btn+.btn{margin-top:8px}
@@ -322,7 +316,21 @@ button.row:active,a.row:active{background:var(--fill)}
 body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 .btn.red{background:var(--red)}
 .btn.plain{background:var(--cell);color:var(--blue)}
-.pin-err{color:var(--red);font-size:12px;margin-top:6px;text-align:center}
+.pin-err{color:var(--red);font-size:13px;margin-top:6px;text-align:center;min-height:18px}
+/* PIN keypad */
+.pad{display:flex;flex-direction:column;align-items:center}
+.pad-dots{display:flex;gap:16px;height:16px;margin:2px 0 4px}
+.pad-dots i{width:14px;height:14px;border-radius:50%;box-sizing:border-box;border:1.5px solid color-mix(in srgb,var(--blue) 65%,var(--label2));transition:background .1s,box-shadow .1s}
+.pad-dots i.on{background:var(--blue);border-color:var(--blue);box-shadow:0 0 10px color-mix(in srgb,var(--blue) 70%,transparent)}
+.pad-dots.shake{animation:padShake .4s}
+@keyframes padShake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pad-keys{display:grid;grid-template-columns:repeat(3,min(74px,20vw));gap:14px min(24px,5vw);margin-top:10px}
+.pad-keys button{width:min(74px,20vw);height:min(74px,20vw);border-radius:50%;background:var(--cell2);color:var(--label);font-size:30px;font-weight:400;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--blue) 20%,transparent);transition:background .08s,transform .08s,box-shadow .08s;-webkit-tap-highlight-color:transparent}
+.pad-keys button:active{background:color-mix(in srgb,var(--blue) 38%,var(--cell2));transform:scale(.93);box-shadow:0 0 20px color-mix(in srgb,var(--blue) 50%,transparent)}
+.pad-keys .fn{background:none;border-color:transparent;font-size:17px;color:var(--blue)}
+.pad-keys .fn svg{width:28px;height:28px}
+.pad-keys .off{visibility:hidden}
+.pad-cancel{margin-top:14px;font-size:16px}
 .auth-footer{margin-top:22px;font-size:12px;color:var(--label3);line-height:1.4}
 
 /* Role badge in header */
@@ -798,13 +806,18 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     <h1 class="auth-title" id="authTitle">Welcome Back</h1>
     <p class="auth-subtitle" id="authSubtitle">Sign in to control your garage.</p>
 
-    <!-- First start: choose the Admin PIN -->
-    <div id="authSetup" class="auth-setup" hidden>
-      <div class="field"><input type="password" id="setupPin" placeholder="New Admin PIN" inputmode="numeric" maxlength="32" autocomplete="new-password"></div>
-      <div class="field"><input type="password" id="setupPin2" placeholder="Enter it again" inputmode="numeric" maxlength="32" autocomplete="new-password"></div>
-      <button class="btn" id="setupBtn" onclick="submitSetup()">Set PIN &amp; Sign In</button>
-      <div id="setupErr" class="pin-err" hidden></div>
-      <div class="auth-hint">Use 4 to 32 digits or letters, and avoid easy ones like 1234. Halo keeps only a scrambled copy on the Pi.</div>
+    <!-- PIN keypad: first-start setup and sign-in -->
+    <div id="authPad" class="pad" hidden>
+      <div class="pad-dots" id="padDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="pinErr" class="pin-err" role="alert"></div>
+      <div class="pad-keys" id="padKeys">
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button class="fn off" data-k="ok" id="padOk">OK</button><button data-k="0">0</button>
+        <button class="fn" data-k="del" aria-label="Delete"><svg class="i" viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12z"/><path d="m12 9 6 6M18 9l-6 6"/></svg></button>
+      </div>
+      <button class="btn-text pad-cancel" id="padCancel" onclick="padCancel()">Cancel</button>
     </div>
 
     <div class="auth-options" id="authOptions" hidden>
@@ -829,17 +842,6 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
-
-      <div id="adminPinBox" class="admin-pin-box" hidden>
-        <div class="field" style="margin-bottom:8px">
-          <input type="password" id="adminPinInput" placeholder="Admin PIN" inputmode="numeric" maxlength="32" autocomplete="current-password">
-        </div>
-        <div class="auth-pin-actions">
-          <button class="btn btn-sm" id="pinBtn" onclick="loginAdmin()">Sign In as Admin</button>
-          <button class="btn-text" onclick="cancelAdminPin()">Cancel</button>
-        </div>
-        <div id="pinErr" class="pin-err" hidden></div>
-      </div>
     </div>
 
     <div class="auth-footer" id="authFooter">
@@ -852,10 +854,10 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Admin PIN</b><button onclick="submitPin()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px">Current PIN</div>
-  <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="32" autocomplete="current-password"></div>
+  <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="current-password"></div>
   <div class="group-h">New PIN</div>
-  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New PIN"></div>
-  <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="Enter it again"></div>
+  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New PIN"></div>
+  <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="Enter it again"></div>
   <div class="group-f">Other devices signed in as Admin are signed out and need the new PIN. This device stays signed in.</div>
 </section>
 
@@ -863,7 +865,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Guest Access</b><button onclick="submitGuest()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
-  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New Guest PIN"></div>
+  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New Guest PIN"></div>
   <div class="group-f">Guests can open and close the door, use the light, see live status and turn on alerts for their own device. They can't change other settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
   <button class="btn plain" id="guestOpenBtn" style="margin-top:16px" onclick="guestOpen()">Allow Guest Without a PIN</button>
   <button class="btn red" id="guestOffBtn" onclick="guestOff()">Turn Off Guest Access</button>
@@ -1018,23 +1020,19 @@ function showAuthScreen(info, title, note) {
   currentRole = null;
   disconnect();
   closeAll();
+  padMode = null;
   const setup = !!(info && info.setup_required);
-  $("authTitle").textContent = title || (setup ? "Welcome to Halo" : "Welcome Back");
-  $("authSubtitle").textContent = note || (setup
-    ? "Choose an Admin PIN. Halo asks for it before anyone can control the garage or change settings."
-    : "Sign in to control your garage.");
-  $("authSetup").hidden = !info || !setup;
+  $("authTitle").textContent = title || "Welcome Back";
+  $("authSubtitle").textContent = note || "Sign in to control your garage.";
   $("authOptions").hidden = !info || setup;
+  $("authPad").hidden = true;
   $("authFooter").hidden = !info;
   $("optGuest").hidden = !(info && info.guest_enabled);
-  $("adminPinBox").hidden = true;
-  $("pinErr").hidden = true;
-  $("setupErr").hidden = true;
   $("authOverlay").classList.remove("hidden");
-  if (setup) setTimeout(() => $("setupPin").focus(), 150);
+  if (setup) showPad("setup");
 }
 function enterApp(role) {
-  ["setupPin", "setupPin2", "adminPinInput"].forEach(id => { $(id).value = ""; });
+  padMode = null; padVal = "";
   $("authOverlay").classList.add("hidden");
   applyRole(role);
   poll().then(connect);
@@ -1044,26 +1042,67 @@ async function refreshAuthInfo() {
 }
 function selectAuthRole(role) {
   pinRole = role;
-  if (role === "guest" && authInfo.guest_open) return loginAdmin(true);
-  const box = $("adminPinBox");
-  $(role === "guest" ? "optGuest" : "optAdmin").after(box);
-  box.hidden = false;
-  $("adminPinInput").value = "";
-  $("adminPinInput").placeholder = role === "guest" ? "Guest PIN" : "Admin PIN";
-  $("pinBtn").textContent = role === "guest" ? "Sign In as Guest" : "Sign In as Admin";
-  $("pinErr").hidden = true;
-  setTimeout(() => $("adminPinInput").focus(), 120);
+  if (role === "guest" && authInfo.guest_open) return padLogin("");
+  showPad("login");
 }
-function cancelAdminPin() {
-  $("adminPinBox").hidden = true;
-  $("pinErr").hidden = true;
+
+// ── PIN keypad ──
+// login: the chosen role's PIN. setup -> confirm: the first Admin PIN, entered twice.
+let padMode = null, padVal = "", padFirst = "";
+const padLegacy = () => padMode === "login" && !(authInfo.pin6 || {})[pinRole];   // PIN set before 6-digit PINs
+function showPad(mode, err = "") {
+  padMode = mode; padVal = "";
+  const who = pinRole === "guest" ? "Guest" : "Admin";
+  $("authTitle").textContent = { login: `${who} PIN`, setup: "Welcome to Halo", confirm: "Confirm Your PIN" }[mode];
+  $("authSubtitle").textContent = {
+    login: padLegacy() ? "Enter your PIN, then tap OK." : "Enter your 6-digit PIN.",
+    setup: "Choose a 6-digit Admin PIN. Halo asks for it before anyone can control the garage.",
+    confirm: "Enter the same 6 digits again.",
+  }[mode];
+  $("authOptions").hidden = true;
+  $("authPad").hidden = false;
+  $("padOk").classList.toggle("off", !padLegacy());
+  $("padCancel").textContent = mode === "confirm" ? "Start Over" : "Cancel";
+  $("padCancel").hidden = mode === "setup";
+  $("pinErr").textContent = err;
+  drawDots();
 }
-function showErr(id, msg) { $(id).textContent = msg; $(id).hidden = false; }
-async function loginAdmin(noPin = false) {   // signs in with the role picked above
+function drawDots() {
+  [...$("padDots").children].forEach((d, i) => d.classList.toggle("on", i < padVal.length));
+}
+function padKey(k) {
+  if (authBusy || !padMode) return;
+  if (k === "del") padVal = padVal.slice(0, -1);
+  else if (k === "ok") { if (padVal) padSubmit(); return; }
+  else if (padVal.length < (padLegacy() ? 32 : 6)) padVal += k;
+  $("pinErr").textContent = "";
+  drawDots();
+  if (padVal.length === 6 && !padLegacy()) setTimeout(padSubmit, 120);   // let the last dot show
+}
+function padFail(msg) {
+  $("pinErr").textContent = msg;
+  const dots = $("padDots");
+  dots.classList.remove("shake"); void dots.offsetWidth; dots.classList.add("shake");
+  if (navigator.vibrate) navigator.vibrate(120);
+  padVal = ""; setTimeout(drawDots, 250);
+}
+function padCancel() {
+  if (padMode === "confirm") return showPad("setup");
+  showAuthScreen(authInfo);
+}
+async function padSubmit() {
+  if (authBusy || !padMode) return;
+  const pin = padVal;
+  if (padMode === "setup") { padFirst = pin; return showPad("confirm"); }
+  if (padMode === "confirm") {
+    if (pin !== padFirst) { showPad("setup"); return padFail("Those PINs didn't match. Choose one again."); }
+    return padSetup(pin);
+  }
+  return padLogin(pin);
+}
+async function padLogin(pin) {
   if (authBusy) return;
-  const pin = noPin ? "" : $("adminPinInput").value.trim();
-  if (!pin && !noPin) return showErr("pinErr", "Enter your PIN.");
-  authBusy = true; $("pinBtn").disabled = true;
+  authBusy = true;
   try {
     const d = await authSend("/api/auth/login", { role: pinRole, pin, device: deviceName() });
     authInfo = { ...authInfo, signed_in: true, role: d.role };
@@ -1071,30 +1110,33 @@ async function loginAdmin(noPin = false) {   // signs in with the role picked ab
     refreshAuthInfo();
     toast(`Signed in as ${d.role === "guest" ? "Guest" : "Admin"}`);
   } catch (e) {
-    showErr("pinErr", e.message);
-    $("adminPinInput").select();
-    if (e.code === "guest_disabled" || e.code === "setup_required") initAuth();
-  } finally { authBusy = false; $("pinBtn").disabled = false; }
+    if (e.code === "guest_disabled" || e.code === "setup_required") return initAuth();
+    if (padMode) padFail(e.message); else toast(e.message, false);
+  } finally { authBusy = false; }
 }
-async function submitSetup() {
-  if (authBusy) return;
-  const a = $("setupPin").value.trim(), b = $("setupPin2").value.trim();
-  if (!a) return showErr("setupErr", "Choose a PIN.");
-  if (a !== b) return showErr("setupErr", "The two PINs don't match.");
-  authBusy = true; $("setupBtn").disabled = true;
+async function padSetup(pin) {
+  authBusy = true;
   try {
-    await authSend("/api/auth/setup", { pin: a, device: deviceName() });
+    await authSend("/api/auth/setup", { pin, device: deviceName() });
     authInfo = { setup_required: false, guest_enabled: false, signed_in: true, role: "admin" };
     enterApp("admin");
     toast("Admin PIN set. You're signed in.");
   } catch (e) {
-    showErr("setupErr", e.message);
-    if (e.code === "already_set") setTimeout(initAuth, 1500);
-  } finally { authBusy = false; $("setupBtn").disabled = false; }
+    if (e.code === "already_set") { setTimeout(initAuth, 1500); return padFail(e.message); }
+    showPad("setup");
+    padFail(e.message);
+  } finally { authBusy = false; }
 }
-$("adminPinInput").addEventListener("keydown", e => e.key === "Enter" && loginAdmin());
-$("setupPin").addEventListener("keydown", e => e.key === "Enter" && $("setupPin2").focus());
-$("setupPin2").addEventListener("keydown", e => e.key === "Enter" && submitSetup());
+$("padKeys").addEventListener("click", e => { const b = e.target.closest("button"); if (b) padKey(b.dataset.k); });
+addEventListener("keydown", e => {
+  if (!padMode || $("authOverlay").classList.contains("hidden")) return;
+  if (/^[0-9]$/.test(e.key)) padKey(e.key);
+  else if (e.key === "Backspace") padKey("del");
+  else if (e.key === "Enter") padKey("ok");
+  else if (e.key === "Escape") padCancel();
+  else return;
+  e.preventDefault();
+});
 async function logout() {
   try { await authSend("/api/auth/logout"); } catch { /* the session ends on this device either way */ }
   initAuth();
@@ -1185,6 +1227,7 @@ async function submitPin() {
   const current = $("pinCur").value.trim(), pin = $("pinNew").value.trim();
   if (!current) return toast("Enter your current PIN", false);
   if (!pin) return toast("Enter a new PIN", false);
+  if (!/^[0-9]{6}$/.test(pin)) return toast("The new PIN must be 6 digits", false);
   if (pin !== $("pinNew2").value.trim()) return toast("The new PINs don't match", false);
   try { await authSend("/api/auth/pin", { current, new: pin }); }
   catch (e) { if (e.code === "auth_required") return needSignIn(); return toast(e.message, false); }
@@ -1202,7 +1245,7 @@ function openGuestSheet() {
 }
 async function submitGuest() {
   const pin = $("guestPin").value.trim();
-  if (!pin) return toast("Enter a Guest PIN", false);
+  if (!/^[0-9]{6}$/.test(pin)) return toast("The Guest PIN must be 6 digits", false);
   try { await authSend("/api/auth/guest", { pin }); } catch (e) { return toast(e.message, false); }
   closeAll();
   authInfo.guest_enabled = true; authInfo.guest_open = false; renderAuthInfo();

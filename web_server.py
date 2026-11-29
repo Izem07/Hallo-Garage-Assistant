@@ -1645,6 +1645,7 @@ def notify_public() -> dict:
     n["status"] = dict(NOTIFY_STATUS)
     n["push"] = push_public()
     n["ntfy"] = n.get("ntfy", True)
+    n["buttons"] = dict(RELAY_INFO)
     return n
 
 
@@ -1749,6 +1750,92 @@ def _post_bytes(url: str, data: bytes, headers: dict):
 def _deliver(url: str, data: bytes, headers: dict):
     """One ntfy delivery attempt. Returns None on success or an error message."""
     return _post_bytes(url, data, headers)[1]
+
+
+# ── Alert buttons through ntfy (no Tailscale or open port needed) ─────────────
+# A button posts "close <expiry> <nonce> <signature>" to the private topic "<topic>-cmd".
+# Halo keeps an outgoing connection to that topic open and acts only on commands
+# signed by this Halo, not expired, and not used before.
+RELAY_CMDS = {"close": "/api/close", "hold": "/api/auto-close/hold"}
+_relay_used = deque(maxlen=500)
+RELAY_INFO = {"connected": False, "error": None}
+
+
+def ntfy_command_url(n: dict) -> str:
+    return f"{n['server'].rstrip('/')}/{n['topic']}-cmd"
+
+
+def relay_body(cmd: str) -> str:
+    nonce = secrets.token_hex(4)                       # every button is unique, so each works once
+    q = dict(p.split("=", 1) for p in get_auth().sign_action(f"{RELAY_CMDS[cmd]}#{nonce}").split("&"))
+    return f"{cmd} {q['exp']} {nonce} {q['sig']}"
+
+
+def run_relay_command(text: str) -> str:
+    """Check and run one command from the ntfy topic. Returns what happened (for the log and tests)."""
+    parts = str(text or "").split()
+    if len(parts) != 4 or parts[0] not in RELAY_CMDS:
+        return "ignored: not a Halo command"
+    cmd, exp, nonce, sig = parts
+    if sig in _relay_used:
+        return "ignored: already used"
+    if not get_auth().action_ok(f"{RELAY_CMDS[cmd]}#{nonce}", exp, sig):
+        add_log("Notification", "Ignored an alert button with a bad or expired signature", False)
+        return "ignored: bad or expired signature"
+    _relay_used.append(sig)
+    if cmd == "hold":
+        hold_auto_close()
+        return "kept open"
+    try:
+        command_door("close", source="Notification")
+        return "closing"
+    except LockedError:
+        add_log("Door", "Blocked: remote lock is on", success=False)
+        return "blocked: remote lock"
+
+
+def _ntfy_relay_worker():
+    """Listen on <topic>-cmd for alert-button commands; reconnects forever."""
+    wait = 5
+    while True:
+        with _notify_lock:
+            n = dict(NOTIFY)
+        if not (n["topic"] and n.get("ntfy", True)):
+            RELAY_INFO.update(connected=False)
+            time.sleep(10)
+            continue
+        url = ntfy_command_url(n) + "/json"
+        try:
+            ctx = None
+            for attempt in (0, 1):
+                try:
+                    resp = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Halo/2.0"}),
+                                                  timeout=120, context=ctx)
+                    break
+                except urllib.error.URLError as e:
+                    if attempt == 0 and "CERTIFICATE_VERIFY_FAILED" in str(e.reason) and _clean_tls_context():
+                        ctx = _clean_tls_context()        # same fallback as sending alerts
+                        continue
+                    raise
+            with resp:
+                RELAY_INFO.update(connected=True, error=None)
+                wait = 5
+                for line in resp:                         # ntfy sends a keepalive about every 45 s
+                    with _notify_lock:
+                        if NOTIFY["topic"] != n["topic"] or NOTIFY["server"] != n["server"]:
+                            break                         # topic changed: reconnect to the new one
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    if ev.get("event") == "message":
+                        logger.info(f"[ntfy] Alert button: {run_relay_command(ev.get('message'))}")
+        except Exception as e:
+            RELAY_INFO.update(connected=False, error=_explain(e))
+            logger.debug(f"[ntfy] Button listener: {e}")
+        RELAY_INFO.update(connected=False)
+        time.sleep(wait)
+        wait = min(wait * 2, 60)
 
 
 # ── Halo notifications (Web Push) ──────────────────────────────────────────────
@@ -1862,12 +1949,9 @@ def send_notification(title: str, message: str, priority: str = "default",
         headers["Icon"] = n["icon_url"]                 # Halo icon on Android
     if n["app_url"]:
         headers["Click"] = n["app_url"]
-        if close_action:
-            headers["Actions"] = (f"http, Close Door, {signed_action_url(n['app_url'], '/api/close', 'source=Notification')}, "
-                                  "method=POST, clear=true")
-        if keep_open_action:
-            headers["Actions"] = (f"http, Keep Open, {signed_action_url(n['app_url'], '/api/auto-close/hold')}, "
-                                  "method=POST, clear=true")
+    if use_ntfy and (close_action or keep_open_action):
+        label, cmd = ("Close Door", "close") if close_action else ("Keep Open", "hold")
+        headers["Actions"] = f"http, {label}, {ntfy_command_url(n)}, method=POST, body={relay_body(cmd)}, clear=true"
     url = f"{n['server']}/{n['topic']}"
     data = message.encode("utf-8")
     payload = {"title": title, "body": message, "url": "/", "tag": "halo-door", "actions": []}
@@ -3264,6 +3348,7 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
     with _notify_lock:
         NOTIFY.update({k: v for k, v in saved_n.items() if k in NOTIFY})
     threading.Thread(target=_door_notifier, daemon=True).start()
+    threading.Thread(target=_ntfy_relay_worker, daemon=True, name="ntfy-buttons").start()
     BRIDGE.update({k: v for k, v in (remote_mgr.config.get("bridge") or {}).items() if k in BRIDGE or k == "interval"})
     AUTO_CLOSE.update({k: v for k, v in (remote_mgr.config.get("auto_close") or {}).items() if k in AUTO_CLOSE})
     threading.Thread(target=_bridge_watchdog, daemon=True).start()

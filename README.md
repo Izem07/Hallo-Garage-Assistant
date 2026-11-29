@@ -146,7 +146,7 @@ Open `http://<PI_IP>:8080` on any phone, tablet or computer on your network. Wit
 
 ### Signing in
 
-The first time you open Halo it asks you to **choose an Admin PIN** (4 to 32 digits or letters). Do this right after installing or updating: until a PIN is set, whoever opens Halo first chooses it. After that, every request is checked by the Pi, not the page:
+The first time you open Halo it asks you to **choose a 6-digit Admin PIN** on Halo's keypad, entered twice. Sign-in uses the same keypad and submits as soon as the 6th digit is in. A PIN set before 6-digit PINs still works: the keypad shows an **OK** key for it until you change it. Do this right after installing or updating: until a PIN is set, whoever opens Halo first chooses it. After that, every request is checked by the Pi, not the page:
 
 * **Admin** can do everything. **Guest** (off until you set a Guest PIN in **Settings > Account > Guest Access**) can open and close the door, use the light, tap Keep Open, see live status, and turn on Halo notifications and pick the theme on their own device (Settings shows only those for them). **Allow Guest Without a PIN** (same screen) lets anyone who can open Halo sign in as Guest with one tap. Only use it if you trust everyone on your Wi-Fi and Tailscale, because Guest can open the door. Guests can't change other settings, pairing or the remote lock, and they don't see the remote's codes.
 * Signing in gives the device a session cookie that the page itself can't read. It stays signed in (for up to a year of not being used) until you **Sign Out**. **Sign Out All Devices** ends every session, for example after losing a phone.
@@ -157,7 +157,7 @@ The first time you open Halo it asks you to **choose an Admin PIN** (4 to 32 dig
 **What doesn't need a sign-in:**
 
 * **Programs on the Pi itself**, such as Homebridge or a script calling `http://127.0.0.1:8080`. Requests that come through a proxy (with `X-Forwarded-For` and similar headers) don't count as local.
-* **Alert buttons.** **Close Door** and **Keep Open** in ntfy and Halo notifications carry a signed link that works for 6 hours and only for that one action.
+* **Alert buttons.** **Close Door** and **Keep Open** carry a signed command that works for 6 hours, only for that one action, and only once. In **ntfy** the button sends it through ntfy itself (see [Door Alerts](#door-alerts-notifications)), so it works anywhere, without Tailscale. In Halo notifications it goes straight to the Pi.
 * **MQTT and the Wyze sensors**, which talk to Halo through the local broker, not the web server.
 * **Other devices or programs** (an ESPHome sensor posting to `/api/sensor`, Homebridge on another computer) send the **Integration Token** from **Settings > Account** as the header `Authorization: Bearer <token>`. It works like an Admin sign-in for the API, so keep it private; **Replace Token** cancels the old one.
 
@@ -517,8 +517,10 @@ Halo can notify your phone when the **garage door** opens, closes, or is left op
 | :--- | :--- |
 | **Garage Door Opened** | *The garage door was opened at 7:42 PM using the Halo app.* (Also Apple Home, an MQTT command, or a handheld remote or the wall button, as seen by the contact sensor.) |
 | **Garage Door Closed** | *The garage door was closed at 7:55 PM. It was open for 13 minutes.* |
-| **Garage Door Left Open** | *The garage door has been open since 7:42 PM (10 minutes). Select Close Door to close it.* Sent after 5, 10 or 30 minutes (your choice), up to 3 times. The **Close Door** button works when your phone can reach Halo (home Wi-Fi or Tailscale). |
+| **Garage Door Left Open** | *The garage door has been open since 7:42 PM (10 minutes). Select Close Door to close it.* Sent after 5, 10 or 30 minutes (your choice), up to 3 times. The **Close Door** button works anywhere, without Tailscale: see below. |
 | **Garage Door Closing Soon** | *The garage door will close automatically in 60 seconds. Select Keep Open to leave it open.* (Auto-close only) |
+
+**ntfy buttons without Tailscale.** Your phone never talks to the Pi for these. Tapping **Close Door** or **Keep Open** posts a short signed command to a second ntfy topic, `<your topic>-cmd`. Halo keeps an outgoing connection to that topic open, so it hears the tap within a second, with no Tailscale and no open port on your router. Halo only acts on commands it signed itself, within 6 hours, and each button works once. Someone who knows your topic name could at most close the door or delay auto-close, never open it.
 | **Garage Door Closed Automatically** | *Halo closed the garage door at 8:05 PM because it was left open. It was open for 10 minutes.* |
 
 Alerts are plain, professional text: no emoji, no tags, and no priority markers (ntfy shows icons for high-priority alerts, so every alert is sent at normal priority).
