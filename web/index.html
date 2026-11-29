@@ -317,6 +317,7 @@ button.row:active,a.row:active{background:var(--fill)}
 .token-box{font-family:var(--mono);font-size:13px;word-break:break-all;background:var(--cell);border-radius:12px;padding:14px 16px;margin:0 0 8px;user-select:all;-webkit-user-select:all}
 .sheet .btn+.btn{margin-top:8px}
 .btn[hidden],.row[hidden]{display:none}
+body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 .btn.red{background:var(--red)}
 .btn.plain{background:var(--cell);color:var(--blue)}
 .pin-err{color:var(--red);font-size:12px;margin-top:6px;text-align:center}
@@ -451,7 +452,7 @@ button.row:active,a.row:active{background:var(--fill)}
   <main class="view" id="view-device" data-title="Device">
     <div class="large"><h1>Device</h1><p id="deviceSub">Halo Garage Module</p></div>
 
-    <div class="search-wrap">
+    <div class="search-wrap admin-only">
       <div class="search-bar">
         <svg class="i"><use href="#i-search"/></svg>
         <input id="settingsSearch" type="search" placeholder="Search settings" autocomplete="off" aria-label="Search settings">
@@ -459,20 +460,34 @@ button.row:active,a.row:active{background:var(--fill)}
       </div>
     </div>
 
-    <div id="searchResultsWrap" hidden>
+    <div id="searchResultsWrap" class="admin-only" hidden>
       <div class="group-h">Matching Settings</div>
       <div class="list icons" id="searchResultsList"></div>
     </div>
 
     <div id="deviceHubContent">
-      <div class="status-strip">
+      <div class="status-strip admin-only">
         <button class="stat-pill" onclick="go('dev-system')"><div class="k"><i id="pillRadioDot"></i>Radio</div><div class="v" id="pillRadioVal">...</div></button>
         <button class="stat-pill" onclick="go('dev-system')"><div class="k"><i id="pillBridgeDot"></i>Bridge</div><div class="v" id="pillBridgeVal">...</div></button>
         <button class="stat-pill" onclick="go('dev-alerts')"><div class="k"><i id="pillAlertDot"></i>Alerts</div><div class="v" id="pillAlertVal">...</div></button>
       </div>
 
-      <div class="group-h">Configuration</div>
-      <div class="list icons hub">
+      <div class="group-h guest-only">Your Device</div>
+      <div class="list icons hub guest-only">
+        <button class="row" onclick="go('dev-alerts')">
+          <span class="sq" style="background:var(--orange);color:#fff"><svg class="i"><use href="#i-bell"/></svg></span>
+          <span class="lbl"><div class="title-line">Notifications</div><small>Door alerts on this device</small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+        <button class="row" onclick="go('dev-general')">
+          <span class="sq" style="background:var(--gray);color:#fff"><svg class="i"><use href="#i-moon"/></svg></span>
+          <span class="lbl"><div class="title-line">Appearance</div><small>Light or dark theme</small></span>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </button>
+      </div>
+
+      <div class="group-h admin-only">Configuration</div>
+      <div class="list icons hub admin-only">
         <button class="row" onclick="go('dev-alerts')">
           <span class="sq" style="background:var(--orange);color:#fff"><svg class="i"><use href="#i-bell"/></svg></span>
           <span class="lbl"><div class="title-line">Alerts &amp; Auto-Close</div><small id="sub-alerts"></small></span>
@@ -490,8 +505,8 @@ button.row:active,a.row:active{background:var(--fill)}
         </button>
       </div>
 
-      <div class="group-h">Hardware &amp; Preferences</div>
-      <div class="list icons hub">
+      <div class="group-h admin-only">Hardware &amp; Preferences</div>
+      <div class="list icons hub admin-only">
         <button class="row" onclick="go('dev-system')">
           <span class="sq" style="background:var(--teal);color:#fff"><svg class="i"><use href="#i-antenna"/></svg></span>
           <span class="lbl"><div class="title-line">Radio &amp; System Health</div><small id="sub-system"></small></span>
@@ -522,13 +537,13 @@ button.row:active,a.row:active{background:var(--fill)}
   <main class="view" id="view-dev-alerts" data-title="Alerts &amp; Auto-Close" data-sub="true">
     <div class="large"><h1>Alerts &amp; Auto-Close</h1><p>Auto-close, Halo notifications and ntfy</p></div>
 
-    <div class="group-h" id="autoCloseSec">Auto-Close</div>
-    <div class="list" id="acList">
+    <div class="group-h admin-only" id="autoCloseSec">Auto-Close</div>
+    <div class="list admin-only" id="acList">
       <div class="row"><span class="lbl">Close If Left Open</span><label class="switch"><input type="checkbox" id="acEnabled" onchange="setAutoClose({enabled: this.checked})"></label></div>
       <div class="row acmore" style="display:block;padding:10px 16px 6px"><span style="display:block">Close After</span>
         <div class="seg" id="acSeg"><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button></div></div>
     </div>
-    <div class="group-f" id="acNote">Halo warns you a minute before closing (Keep Open in the app or the alert), waits while there's motion in the garage, and only closes when the contact sensor confirms the door is open. Your opener's safety sensors must be working.</div>
+    <div class="group-f admin-only" id="acNote">Halo warns you a minute before closing (Keep Open in the app or the alert), waits while there's motion in the garage, and only closes when the contact sensor confirms the door is open. Your opener's safety sensors must be working.</div>
 
     <div class="group-h" id="pushSec">Halo Notifications</div>
     <div class="list">
@@ -536,9 +551,10 @@ button.row:active,a.row:active{background:var(--fill)}
       <div class="row"><span class="lbl">Devices</span><span class="val" id="pushDevices">None yet</span></div>
     </div>
     <div class="group-f" id="pushNote">Turn this on on each phone that should get Halo notifications.</div>
+    <div class="group-f guest-only">Alerts arrive while the Admin has door alerts turned on.</div>
 
-    <div class="group-h" id="notifySec">Door Alerts</div>
-    <div class="list">
+    <div class="group-h admin-only" id="notifySec">Door Alerts</div>
+    <div class="list admin-only">
       <div class="row"><span class="lbl">Notify Me<small>Garage door only</small></span><label class="switch"><input type="checkbox" id="nEnabled" onchange="setNotify({enabled: this.checked})"></label></div>
       <div class="row nmore"><span class="lbl">Send to ntfy<small>Keep ntfy alongside Halo notifications</small></span><label class="switch"><input type="checkbox" id="nNtfy" onchange="setNotify({ntfy: this.checked})"></label></div>
       <div class="row nmore"><span class="lbl">When Opened</span><label class="switch"><input type="checkbox" id="nOpen" onchange="setNotify({on_open: this.checked})"></label></div>
@@ -550,8 +566,8 @@ button.row:active,a.row:active{background:var(--fill)}
       <div class="row nmore"><span class="lbl">Last Alert</span><span class="val" id="nLast">None sent yet</span></div>
       <button class="row nmore tint" onclick="testNotify()"><span class="lbl">Send Test Notification</span></button>
     </div>
-    <div class="group-f bad" id="nError" hidden></div>
-    <div class="group-f" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (below) and/or the free <b>ntfy</b> app.</div>
+    <div class="group-f bad admin-only" id="nError" hidden></div>
+    <div class="group-f admin-only" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (below) and/or the free <b>ntfy</b> app.</div>
   </main>
 
   <main class="view" id="view-dev-sensors" data-title="Sensors &amp; Car" data-sub="true">
@@ -665,13 +681,13 @@ button.row:active,a.row:active{background:var(--fill)}
   <main class="view" id="view-dev-general" data-title="Date, Time &amp; Appearance" data-sub="true">
     <div class="large"><h1>Date, Time &amp; Appearance</h1><p>Clock and theme</p></div>
 
-    <div class="group-h" id="tzSec">Date &amp; Time</div>
-    <div class="list">
+    <div class="group-h admin-only" id="tzSec">Date &amp; Time</div>
+    <div class="list admin-only">
       <button class="row" onclick="openTzSheet()"><span class="lbl">Time Zone</span><span class="val" id="tzVal">New York</span><svg class="i chev"><use href="#i-chev"/></svg></button>
       <div class="row"><span class="lbl">Local Time</span><span class="val" id="tzNow">—</span></div>
       <div class="row"><span class="lbl">24-Hour Time<small>Show 19:42 instead of 7:42 PM, in the app and in alerts</small></span><label class="switch"><input type="checkbox" id="h24" onchange="set24h(this.checked)"></label></div>
     </div>
-    <div class="group-f" id="tzNote">Daylight saving time is applied automatically.</div>
+    <div class="group-f admin-only" id="tzNote">Daylight saving time is applied automatically.</div>
 
     <div class="group-h" id="sec-theme">Appearance</div>
     <div class="list"><div class="row" style="display:block;padding:6px 12px">
@@ -807,7 +823,7 @@ button.row:active,a.row:active{background:var(--fill)}
         </div>
         <div class="auth-opt-info">
           <div class="auth-opt-title">Guest <span class="pill-badge green">Door &amp; Light</span></div>
-          <div class="auth-opt-desc">Open and close the door, use the light and see live status</div>
+          <div class="auth-opt-desc">Open and close the door, use the light, see live status and get alerts</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
@@ -846,7 +862,7 @@ button.row:active,a.row:active{background:var(--fill)}
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Guest Access</b><button onclick="submitGuest()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
   <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New Guest PIN"></div>
-  <div class="group-f">Guests can open and close the door, use the light and see live status. They can't change settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
+  <div class="group-f">Guests can open and close the door, use the light, see live status and turn on alerts for their own device. They can't change other settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
   <button class="btn red" id="guestOffBtn" style="margin-top:16px" onclick="guestOff()">Turn Off Guest Access</button>
 </section>
 
@@ -941,14 +957,18 @@ let currentRole = null, authInfo = {}, pinRole = "admin", authBusy = false;
 function applyRole(role) {
   currentRole = role;
   const isGuest = role === "guest";
-  const deviceTabBtn = document.querySelector('#tabbar [data-tab="device"]');
+  document.body.classList.toggle("guest", isGuest);
+  // Guests see a cut-down version of these two pages: name them for what's left.
+  for (const [id, admin, guest] of [["view-dev-alerts", ["Alerts & Auto-Close", "Auto-close, Halo notifications and ntfy"], ["Notifications", "Door alerts on this device"]],
+                                    ["view-dev-general", ["Date, Time & Appearance", "Clock and theme"], ["Appearance", "Theme on this device"]]]) {
+    const [title, sub] = isGuest ? guest : admin, v = $(id);
+    v.dataset.title = title; v.querySelector(".large h1").textContent = title; v.querySelector(".large p").textContent = sub;
+  }
   put("roleName", "text", isGuest ? "Guest" : "Admin");
   if ($("roleDot")) $("roleDot").className = "role-dot " + (isGuest ? "guest" : "");
   put("sideRoleBadge", "text", isGuest ? "Guest" : "Admin");
-  if (deviceTabBtn) deviceTabBtn.style.display = isGuest ? "none" : "";
-  if (isGuest && /^#(device|dev-)/.test(location.hash)) go("home");
+  if (isGuest && /^#dev-(sensors|rf|system)/.test(location.hash)) go("device");
   put("acctRole", "text", isGuest ? "Guest" : "Admin");
-  document.querySelectorAll(".admin-only").forEach(e => { e.hidden = isGuest; });
   renderAuthInfo();
 }
 function renderAuthInfo() {
@@ -1253,7 +1273,7 @@ function openProfileSheet() {
     ? [{ label: "Sign In as Admin", fn: logout }, { label: "Sign Out", fn: logout, red: true }]
     : [{ label: "Account Settings", fn: () => go("device", "acctSec") }, { label: "Sign Out", fn: logout, red: true }];
   actionSheet(`Signed in as ${isGuest ? "Guest" : "Admin"}`,
-    isGuest ? "Guests can use the door and light and see live status. Settings need the Admin PIN."
+    isGuest ? "Guests can use the door and light, see live status and get alerts on their device. Other settings need the Admin PIN."
             : "Admin has full control of Halo's settings, pairing and sensors.", actions);
 }
 
@@ -1264,7 +1284,7 @@ function go(tab, anchor) {
   if (target && target.closest(".view")) tab = target.closest(".view").id.slice(5);
   if (!$("view-" + tab)) tab = "home";
   let view = $("view-" + tab);
-  if (currentRole === "guest" && (tab === "device" || view.dataset.sub === "true")) { tab = "home"; view = $("view-home"); }
+  if (currentRole === "guest" && /^dev-(sensors|rf|system)$/.test(tab)) { tab = "device"; view = $("view-device"); }
   const isSub = view.dataset.sub === "true";
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v === view));
   document.querySelectorAll("#tabbar button").forEach(b => b.classList.toggle("sel", b.dataset.tab === (isSub ? "device" : tab)));
