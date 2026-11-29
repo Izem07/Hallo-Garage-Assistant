@@ -56,7 +56,9 @@ button{font:inherit;color:inherit;letter-spacing:inherit;border:0;background:non
 svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 /* ── Layout ─────────────────────────────────────────── */
-.app{min-height:100vh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* The page itself never scrolls, only .app: iOS Safari drags fixed bars along when the document scrolls or bounces. */
+html,body{height:100%;overflow:hidden}
+.app{height:100%;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 .view{display:none;padding:0 16px calc(96px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
 .view.active{display:block}
 
@@ -1298,11 +1300,12 @@ function go(tab, anchor) {
     if (list && list.classList.contains("list")) {
       list.classList.remove("highlight"); void list.offsetWidth; list.classList.add("highlight");
     }
-  } else window.scrollTo(0, 0);
+  } else appEl.scrollTo(0, 0);
   history.replaceState(null, "", "#" + tab);
 }
 $("tabbar").onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.tab); };
-addEventListener("scroll", () => $("navbar").classList.toggle("scrolled", scrollY > 38), { passive: true });
+const appEl = document.querySelector(".app");
+appEl.addEventListener("scroll", () => $("navbar").classList.toggle("scrolled", appEl.scrollTop > 38), { passive: true });
 if (location.hash.length > 1 && $("view-" + location.hash.slice(1))) go(location.hash.slice(1));
 
 // ── Sheets / toast ───────────────────────────────────
