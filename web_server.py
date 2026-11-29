@@ -2323,8 +2323,9 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             self.send_error(500, f"Error reading file: {e}")
             return
 
+        # Icons too: Safari, link previews and the sidebar fetch them without the ?v= tag.
         cache = "no-cache" if ctype.startswith(("text/html", "application/manifest", "application/json")) \
-            or rel == "sw.js" else "public, max-age=86400"
+            or rel in ("sw.js", "favicon.ico", "login-logo.png") + ICON_FILES else "public, max-age=86400"
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)
             self.send_header("ETag", etag)
