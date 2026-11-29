@@ -808,7 +808,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 
     <!-- PIN keypad: first-start setup and sign-in -->
     <div id="authPad" class="pad" hidden>
-      <div class="pad-dots" id="padDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="pad-dots" id="padDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <div id="pinErr" class="pin-err" role="alert"></div>
       <div class="pad-keys" id="padKeys">
         <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
@@ -854,10 +854,10 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Admin PIN</b><button onclick="submitPin()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px">Current PIN</div>
-  <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="current-password"></div>
+  <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="5" pattern="[0-9]*" autocomplete="current-password"></div>
   <div class="group-h">New PIN</div>
-  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New PIN"></div>
-  <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="Enter it again"></div>
+  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="5" pattern="[0-9]*" autocomplete="new-password" placeholder="New PIN"></div>
+  <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="5" pattern="[0-9]*" autocomplete="new-password" placeholder="Enter it again"></div>
   <div class="group-f">Other devices signed in as Admin are signed out and need the new PIN. This device stays signed in.</div>
 </section>
 
@@ -865,7 +865,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Guest Access</b><button onclick="submitGuest()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
-  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New Guest PIN"></div>
+  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="5" pattern="[0-9]*" autocomplete="new-password" placeholder="New Guest PIN"></div>
   <div class="group-f">Guests can open and close the door, use the light, see live status and turn on alerts for their own device. They can't change other settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
   <button class="btn plain" id="guestOpenBtn" style="margin-top:16px" onclick="guestOpen()">Allow Guest Without a PIN</button>
   <button class="btn red" id="guestOffBtn" onclick="guestOff()">Turn Off Guest Access</button>
@@ -1049,15 +1049,16 @@ function selectAuthRole(role) {
 // ── PIN keypad ──
 // login: the chosen role's PIN. setup -> confirm: the first Admin PIN, entered twice.
 let padMode = null, padVal = "", padFirst = "";
-const padLegacy = () => padMode === "login" && !(authInfo.pin6 || {})[pinRole];   // PIN set before 6-digit PINs
+const PIN_LEN = 5;
+const padLegacy = () => padMode === "login" && !(authInfo.pin_fixed || {})[pinRole];   // PIN of another length, set earlier
 function showPad(mode, err = "") {
   padMode = mode; padVal = "";
   const who = pinRole === "guest" ? "Guest" : "Admin";
   $("authTitle").textContent = { login: `${who} PIN`, setup: "Welcome to Halo", confirm: "Confirm Your PIN" }[mode];
   $("authSubtitle").textContent = {
-    login: padLegacy() ? "Enter your PIN, then tap OK." : "Enter your 6-digit PIN.",
-    setup: "Choose a 6-digit Admin PIN. Halo asks for it before anyone can control the garage.",
-    confirm: "Enter the same 6 digits again.",
+    login: padLegacy() ? "Enter your PIN, then tap OK." : `Enter your ${PIN_LEN}-digit PIN.`,
+    setup: `Choose a ${PIN_LEN}-digit Admin PIN. Halo asks for it before anyone can control the garage.`,
+    confirm: `Enter the same ${PIN_LEN} digits again.`,
   }[mode];
   $("authOptions").hidden = true;
   $("authPad").hidden = false;
@@ -1074,10 +1075,10 @@ function padKey(k) {
   if (authBusy || !padMode) return;
   if (k === "del") padVal = padVal.slice(0, -1);
   else if (k === "ok") { if (padVal) padSubmit(); return; }
-  else if (padVal.length < (padLegacy() ? 32 : 6)) padVal += k;
+  else if (padVal.length < (padLegacy() ? 32 : PIN_LEN)) padVal += k;
   $("pinErr").textContent = "";
   drawDots();
-  if (padVal.length === 6 && !padLegacy()) setTimeout(padSubmit, 120);   // let the last dot show
+  if (padVal.length === PIN_LEN && !padLegacy()) setTimeout(padSubmit, 120);   // let the last dot show
 }
 function padFail(msg) {
   $("pinErr").textContent = msg;
@@ -1227,7 +1228,7 @@ async function submitPin() {
   const current = $("pinCur").value.trim(), pin = $("pinNew").value.trim();
   if (!current) return toast("Enter your current PIN", false);
   if (!pin) return toast("Enter a new PIN", false);
-  if (!/^[0-9]{6}$/.test(pin)) return toast("The new PIN must be 6 digits", false);
+  if (!/^[0-9]{5}$/.test(pin)) return toast("The new PIN must be 5 digits", false);
   if (pin !== $("pinNew2").value.trim()) return toast("The new PINs don't match", false);
   try { await authSend("/api/auth/pin", { current, new: pin }); }
   catch (e) { if (e.code === "auth_required") return needSignIn(); return toast(e.message, false); }
@@ -1245,7 +1246,7 @@ function openGuestSheet() {
 }
 async function submitGuest() {
   const pin = $("guestPin").value.trim();
-  if (!/^[0-9]{6}$/.test(pin)) return toast("The Guest PIN must be 6 digits", false);
+  if (!/^[0-9]{5}$/.test(pin)) return toast("The Guest PIN must be 5 digits", false);
   try { await authSend("/api/auth/guest", { pin }); } catch (e) { return toast(e.message, false); }
   closeAll();
   authInfo.guest_enabled = true; authInfo.guest_open = false; renderAuthInfo();

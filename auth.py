@@ -16,7 +16,7 @@ import threading
 import time
 
 PBKDF2_ITERATIONS = 200_000
-PIN_DIGITS = 6
+PIN_DIGITS = 5
 MAX_SESSIONS = 50
 SESSION_DAYS = 365
 FAILS_BEFORE_LOCK = 5
@@ -58,7 +58,7 @@ def check_pin_format(pin) -> str:
     pin = pin.strip()
     if len(pin) != PIN_DIGITS or not pin.isdigit():
         raise AuthError(f"PIN must be {PIN_DIGITS} digits", "bad_pin")
-    if len(set(pin)) == 1 or pin in ("123456", "654321", "012345", "123123"):
+    if len(set(pin)) == 1 or pin in ("12345", "54321", "01234", "98765", "12321"):
         raise AuthError("That PIN is too easy to guess; choose another", "weak_pin")
     return pin
 
@@ -119,8 +119,8 @@ class AuthStore:
     def public(self, client: str = None) -> dict:
         return {"setup_required": self.setup_required, "guest_enabled": self.guest_enabled,
                 "guest_open": self.guest_open,
-                # PINs set before 6-digit PINs: the keypad shows an OK key instead of auto-submitting
-                "pin6": {r: (self.data.get(r) or {}).get("digits") == PIN_DIGITS for r in ("admin", "guest")},
+                # PINs of another length (set before 5-digit PINs): the keypad shows an OK key instead of auto-submitting
+                "pin_fixed": {r: (self.data.get(r) or {}).get("digits") == PIN_DIGITS for r in ("admin", "guest")},
                 "locked_for": self.locked_for(client) if client else 0}
 
     def admin_info(self) -> dict:
