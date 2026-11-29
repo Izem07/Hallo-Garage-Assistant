@@ -266,7 +266,7 @@ button.row:active,a.row:active{background:var(--fill)}
 .field input{flex:1;border:0;outline:0;background:none;color:var(--label);font:inherit;font-family:var(--mono);height:100%}
 .sheet .btn+.btn{margin-top:10px}
 
-.asheet{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:50;max-width:520px;margin:0 auto;
+.asheet{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;max-width:520px;margin:0 auto;
   transform:translateY(130%);transition:transform .35s cubic-bezier(.32,.72,0,1)}
 .asheet.show{transform:none}
 .asheet .grp{background:var(--bar);-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);border-radius:14px;overflow:hidden}
@@ -865,7 +865,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
   <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="32" autocomplete="new-password" placeholder="New Guest PIN"></div>
   <div class="group-f">Guests can open and close the door, use the light, see live status and turn on alerts for their own device. They can't change other settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
-  <button class="btn red" id="guestOffBtn" style="margin-top:16px" onclick="guestOff()">Turn Off Guest Access</button>
+  <button class="btn plain" id="guestOpenBtn" style="margin-top:16px" onclick="guestOpen()">Allow Guest Without a PIN</button>
+  <button class="btn red" id="guestOffBtn" onclick="guestOff()">Turn Off Guest Access</button>
 </section>
 
 <section class="sheet" id="sheet-token">
@@ -974,7 +975,7 @@ function applyRole(role) {
   renderAuthInfo();
 }
 function renderAuthInfo() {
-  put("acctGuestVal", "text", authInfo.guest_enabled ? "On" : "Off");
+  put("acctGuestVal", "text", authInfo.guest_open ? "On, no PIN" : authInfo.guest_enabled ? "On" : "Off");
 }
 async function authSend(path, body = {}) {
   let res;
@@ -1041,6 +1042,7 @@ async function refreshAuthInfo() {
 }
 function selectAuthRole(role) {
   pinRole = role;
+  if (role === "guest" && authInfo.guest_open) return loginAdmin(true);
   const box = $("adminPinBox");
   $(role === "guest" ? "optGuest" : "optAdmin").after(box);
   box.hidden = false;
@@ -1055,10 +1057,10 @@ function cancelAdminPin() {
   $("pinErr").hidden = true;
 }
 function showErr(id, msg) { $(id).textContent = msg; $(id).hidden = false; }
-async function loginAdmin() {            // signs in with the role picked above
+async function loginAdmin(noPin = false) {   // signs in with the role picked above
   if (authBusy) return;
-  const pin = $("adminPinInput").value.trim();
-  if (!pin) return showErr("pinErr", "Enter your PIN.");
+  const pin = noPin ? "" : $("adminPinInput").value.trim();
+  if (!pin && !noPin) return showErr("pinErr", "Enter your PIN.");
   authBusy = true; $("pinBtn").disabled = true;
   try {
     const d = await authSend("/api/auth/login", { role: pinRole, pin, device: deviceName() });
@@ -1190,8 +1192,9 @@ async function submitPin() {
 }
 function openGuestSheet() {
   $("guestPin").value = "";
-  put("guestPinLbl", "text", authInfo.guest_enabled ? "New Guest PIN" : "Guest PIN");
+  put("guestPinLbl", "text", authInfo.guest_open ? "Require a Guest PIN" : authInfo.guest_enabled ? "New Guest PIN" : "Guest PIN");
   $("guestOffBtn").hidden = !authInfo.guest_enabled;
+  $("guestOpenBtn").hidden = !!authInfo.guest_open;
   openSheet("guest");
   setTimeout(() => $("guestPin").focus(), 350);
 }
@@ -1200,13 +1203,20 @@ async function submitGuest() {
   if (!pin) return toast("Enter a Guest PIN", false);
   try { await authSend("/api/auth/guest", { pin }); } catch (e) { return toast(e.message, false); }
   closeAll();
-  authInfo.guest_enabled = true; renderAuthInfo();
+  authInfo.guest_enabled = true; authInfo.guest_open = false; renderAuthInfo();
   toast("Guest access on");
 }
+const guestOpen = () => confirmAction("Allow Guest without a PIN?",
+  "Anyone who can open Halo (on your Wi-Fi or Tailscale) can then open and close the garage door. Only do this if you trust everyone on those networks.",
+  "Allow Without PIN", async () => {
+    try { await authSend("/api/auth/guest", { open: true }); } catch (e) { return toast(e.message, false); }
+    authInfo.guest_enabled = true; authInfo.guest_open = true; renderAuthInfo();
+    toast("Guest needs no PIN now");
+  });
 const guestOff = () => confirmAction("Turn off guest access?", "Anyone signed in as Guest is signed out.", "Turn Off",
   async () => {
     try { await authSend("/api/auth/guest", { pin: null }); } catch (e) { return toast(e.message, false); }
-    authInfo.guest_enabled = false; renderAuthInfo();
+    authInfo.guest_enabled = false; authInfo.guest_open = false; renderAuthInfo();
     toast("Guest access off");
   });
 async function openTokenSheet() {

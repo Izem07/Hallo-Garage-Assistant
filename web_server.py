@@ -2397,10 +2397,11 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"success": True})
 
     def handle_auth_guest(self, data: dict):
-        pin = data.get("pin")
-        get_auth().set_guest_pin(pin if pin else None)
-        add_log("Sign-in", "Guest PIN set" if pin else "Guest access turned off", True)
-        self.send_json({"success": True, "guest_enabled": get_auth().guest_enabled})
+        pin, open_access = data.get("pin"), data.get("open") is True
+        get_auth().set_guest_pin(pin if pin else None, open_access)
+        add_log("Sign-in", "Guest access on without a PIN" if open_access else "Guest PIN set" if pin
+                else "Guest access turned off", True)
+        self.send_json({"success": True, "guest_enabled": get_auth().guest_enabled, "guest_open": get_auth().guest_open})
 
     def handle_auth_token(self, data: dict):
         if self.role != "admin":

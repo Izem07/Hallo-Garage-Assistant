@@ -1,7 +1,8 @@
 """Halo sign-in: PINs, sessions and wrong-PIN protection, all checked on the Pi.
 
 Stored in halo_auth.json (owner-only file, never committed):
-  admin / guest      salted PBKDF2-SHA256 hashes of the PINs (the PINs themselves are never stored)
+  admin / guest      salted PBKDF2-SHA256 hashes of the PINs (the PINs themselves are never stored);
+                     guest may instead be {"open": true}: Guest signs in without a PIN
   sessions           SHA-256 of each session token -> role, device, created, last seen
   integration_token  for other programs/devices (ESPHome, a remote Homebridge)
   action_key         signs the Close Door / Keep Open links in alerts
@@ -111,14 +112,19 @@ class AuthStore:
     def guest_enabled(self) -> bool:
         return bool(self.data.get("guest"))
 
+    @property
+    def guest_open(self) -> bool:
+        return bool((self.data.get("guest") or {}).get("open"))
+
     def public(self, client: str = None) -> dict:
         return {"setup_required": self.setup_required, "guest_enabled": self.guest_enabled,
+                "guest_open": self.guest_open,
                 "locked_for": self.locked_for(client) if client else 0}
 
     def admin_info(self) -> dict:
         with self.lock:
             sess = self.data["sessions"].values()
-            return {"guest_enabled": self.guest_enabled,
+            return {"guest_enabled": self.guest_enabled, "guest_open": self.guest_open,
                     "sessions": {"admin": sum(1 for s in sess if s.get("role") == "admin"),
                                  "guest": sum(1 for s in sess if s.get("role") == "guest")}}
 
@@ -206,6 +212,9 @@ class AuthStore:
         rec = self.data.get(role)
         if role == "guest" and not rec:
             raise AuthError("Guest access is turned off", "guest_disabled", 403)
+        if role == "guest" and rec.get("open"):
+            with self.lock:
+                return self._new_session("guest", device)
         if not isinstance(pin, str) or not _pin_matches(pin.strip(), rec):
             self._fail(client)
             left = self.locked_for(client)
@@ -228,9 +237,13 @@ class AuthStore:
             self._save()
         self.logout_all(keep_token=keep_token, role="admin")   # other admin devices sign in again
 
-    def set_guest_pin(self, pin):
-        """pin=None turns Guest off and signs out every guest."""
+    def set_guest_pin(self, pin, open_access: bool = False):
+        """pin=None turns Guest off and signs out every guest. open_access=True: Guest needs no PIN."""
         with self.lock:
+            if open_access:
+                self.data["guest"] = {"open": True}
+                self._save()
+                return
             if pin in (None, ""):
                 self.data["guest"] = None
                 self._save()
