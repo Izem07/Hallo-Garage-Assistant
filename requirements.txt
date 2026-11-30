@@ -1,1 +1,3 @@
 spidev>=3.5
+# Optional: built-in Apple Home (Settings > Smart Home)
+HAP-python>=4.9

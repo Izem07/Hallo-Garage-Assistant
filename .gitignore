@@ -65,3 +65,4 @@ halo.crt
 halo.key
 halo.lock
 halo_auth.json
+halo_homekit.state

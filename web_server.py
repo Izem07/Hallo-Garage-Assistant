@@ -18,7 +18,9 @@ import gzip
 import json
 import time
 import socket
+import base64
 import hashlib
+import hmac
 import secrets
 import ssl
 from datetime import datetime, timezone
@@ -1493,6 +1495,35 @@ def _mqtt_publish_state():
     client.publish(f"{base}/motion", snap["motion"], qos=1, retain=True)
 
 
+def _ha_discovery(client, base: str, avail: str):
+    """Announce Halo to Home Assistant (MQTT discovery): it adds the device by itself.
+    Uses the same state and /set topics as everything else, so nothing new to keep in sync."""
+    dev = {"identifiers": ["halo_garage"], "name": "Halo Garage", "manufacturer": "Halo",
+           "model": "Security+ 1.0 garage module (315 MHz)"}
+    common = {"availability_topic": avail, "device": dev}
+    entities = {
+        "cover/halo_garage/door": {
+            "name": "Door", "device_class": "garage", "command_topic": f"{base}/door/set",
+            "state_topic": f"{base}/door", "payload_open": "open", "payload_close": "close", "payload_stop": None,
+            "state_open": "open", "state_closed": "closed", "state_opening": "opening", "state_closing": "closing"},
+        "button/halo_garage/light": {   # Halo can't see the light, so it's a press, not an on/off switch
+            "name": "Light", "icon": "mdi:lightbulb", "command_topic": f"{base}/light/set", "payload_press": "toggle"},
+        "switch/halo_garage/lock": {
+            "name": "Remote Lock", "icon": "mdi:lock", "command_topic": f"{base}/lock/set", "state_topic": f"{base}/lock",
+            "payload_on": "on", "payload_off": "off"},
+        "binary_sensor/halo_garage/car": {
+            "name": "Car", "device_class": "presence", "icon": "mdi:car", "state_topic": f"{base}/car",
+            "payload_on": "present", "payload_off": "away"},
+        "binary_sensor/halo_garage/motion": {
+            "name": "Motion", "device_class": "motion", "state_topic": f"{base}/motion",
+            "payload_on": "on", "payload_off": "off"},
+    }
+    for path, cfg in entities.items():
+        uid = path.replace("/", "_")
+        client.publish(f"homeassistant/{path}/config", json.dumps({**cfg, **common, "unique_id": uid}),
+                       qos=1, retain=True)
+
+
 def _mqtt_state_publisher():
     """Publish on meaningful changes only (not every travel tick), plus a 60 s refresh."""
     last_key, last_version, last_sent = None, None, 0.0
@@ -1566,6 +1597,7 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
         client.subscribe("homeassistant/device/+/config")                # wyzesense2mqtt 4.x
         client.subscribe("ws2m/dongle/+/status")
         client.publish(avail, "online", qos=1, retain=True)
+        _ha_discovery(client, base, avail)
         _mqtt_publish_state()
 
     def on_disconnect(client, *args, **kwargs):
@@ -1771,9 +1803,56 @@ def relay_body(cmd: str) -> str:
     return f"{cmd} {q['exp']} {nonce} {q['sig']}"
 
 
+REMOTE_CMDS = {"open", "close", "toggle", "light", "lock-on", "lock-off", "hold", "refresh"}
+REMOTE_GUEST = {"open", "close", "toggle", "light", "hold", "refresh"}
+REMOTE_WINDOW = 120                                   # seconds a remote command stays valid
+_remote_nonces = deque(maxlen=1000)
+_remote_refresh = threading.Event()
+
+
+def run_remote_command(parts: list) -> str:
+    """'r <session id> <unix time> <nonce> <command> <signature>' from the Halo app away from home."""
+    if len(parts) != 6:
+        return "ignored: not a Halo command"
+    _, sid, ts, nonce, cmd, sig = parts
+    sess = get_auth().remote_session(sid)
+    if not sess or cmd not in REMOTE_CMDS:
+        return "ignored: unknown device or command"
+    try:
+        fresh = abs(time.time() - int(ts)) <= REMOTE_WINDOW
+    except ValueError:
+        fresh = False
+    good = hmac.new(bytes.fromhex(sess["rkey"]), f"{sid}|{ts}|{nonce}|{cmd}".encode(), hashlib.sha256).hexdigest()
+    if not fresh or not hmac.compare_digest(good, sig) or nonce in _remote_nonces:
+        return "ignored: bad, old or repeated signature"
+    _remote_nonces.append(nonce)
+    if sess["role"] == "guest" and cmd not in REMOTE_GUEST:
+        return "ignored: admin only"
+    who = f"Remote ({sess.get('device', 'device')})"[:24]
+    try:
+        if cmd in ("open", "close", "toggle"):
+            command_door(cmd, source=who)
+        elif cmd == "light":
+            command_light("toggle", source=who)
+        elif cmd in ("lock-on", "lock-off"):
+            set_lock(cmd == "lock-on")
+            notify_change()
+        elif cmd == "hold":
+            hold_auto_close()
+    except LockedError:
+        add_log("Door", "Blocked: remote lock is on", success=False)
+        return "blocked: remote lock"
+    _remote_refresh.set()                             # send the new state right away
+    with _change:
+        _change.notify_all()
+    return f"remote {cmd}"
+
+
 def run_relay_command(text: str) -> str:
     """Check and run one command from the ntfy topic. Returns what happened (for the log and tests)."""
     parts = str(text or "").split()
+    if parts[:1] == ["r"]:
+        return run_remote_command(parts)
     if len(parts) != 4 or parts[0] not in RELAY_CMDS:
         return "ignored: not a Halo command"
     cmd, exp, nonce, sig = parts
@@ -1800,9 +1879,9 @@ def _ntfy_relay_worker():
     while True:
         with _notify_lock:
             n = dict(NOTIFY)
-        if not (n["topic"] and n.get("ntfy", True)):
+        if not n["topic"]:
             RELAY_INFO.update(connected=False)
-            time.sleep(10)
+            time.sleep(2)
             continue
         url = ntfy_command_url(n) + "/json"
         try:
@@ -1829,13 +1908,276 @@ def _ntfy_relay_worker():
                     except ValueError:
                         continue
                     if ev.get("event") == "message":
-                        logger.info(f"[ntfy] Alert button: {run_relay_command(ev.get('message'))}")
+                        logger.info(f"[ntfy] Command: {run_relay_command(ev.get('message'))}")
         except Exception as e:
             RELAY_INFO.update(connected=False, error=_explain(e))
             logger.debug(f"[ntfy] Button listener: {e}")
         RELAY_INFO.update(connected=False)
         time.sleep(wait)
         wait = min(wait * 2, 60)
+
+
+def remote_snapshot() -> dict:
+    """The part of the status the app needs away from home."""
+    with state_lock:
+        d = door_info
+        return {"door": {"state": d["state"], "percent": d["percent"]}, "light": {"on": d["light_on"]},
+                "security": {"remote_lock": d["locked"]}, "car": {"state": d["car"]["state"]},
+                "auto_close": {"deadline": AC["deadline"], "held": AC["held"]}, "t": time.time()}
+
+
+def encrypt_status(snap: dict, key_hex: str) -> str:
+    """AES-256-GCM, base64url(nonce + ciphertext): ntfy and anyone reading the topic see nothing useful."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(bytes.fromhex(key_hex)).encrypt(nonce, json.dumps(snap, separators=(",", ":")).encode(), None)
+    return base64.urlsafe_b64encode(nonce + ct).decode().rstrip("=")
+
+
+def _remote_state_publisher():
+    """Post the encrypted door state to <topic>-state when it changes (and on request), once remote is set up."""
+    last_key, last_version = None, None
+    while True:
+        with _change:
+            _change.wait_for(lambda: _version != last_version or _remote_refresh.is_set(), timeout=60)
+            last_version = _version
+        forced = _remote_refresh.is_set()
+        _remote_refresh.clear()
+        with _notify_lock:
+            n = dict(NOTIFY)
+        if not (n["topic"] and REMOTE["enabled"]):
+            continue
+        snap = remote_snapshot()
+        key = (snap["door"]["state"], snap["light"]["on"], snap["security"]["remote_lock"], snap["car"]["state"],
+               snap["auto_close"]["deadline"], snap["auto_close"]["held"])
+        if key == last_key and not forced:
+            continue
+        try:
+            body = encrypt_status(snap, get_auth().remote_keys_status())
+            status, err = _post_bytes(f"{n['server'].rstrip('/')}/{n['topic']}-state", body.encode(),
+                                      {"User-Agent": "Halo/2.0", "X-Title": "Halo state"})
+            if err:
+                logger.debug(f"[remote] state post failed: {err}")
+            else:
+                last_key = key
+        except Exception as e:
+            logger.debug(f"[remote] state post failed: {e}")
+
+
+REMOTE = {"enabled": False}
+
+
+def remote_setup(token: str) -> dict:
+    """What a signed-in phone stores to keep working away from home (needs a ntfy topic)."""
+    keys = get_auth().remote_keys(token)
+    if not keys:
+        return None
+    with _notify_lock:
+        if not NOTIFY["topic"]:
+            NOTIFY["topic"] = "halo-" + secrets.token_hex(8)
+        saved, n = dict(NOTIFY), dict(NOTIFY)
+    if not REMOTE["enabled"]:
+        REMOTE["enabled"] = True
+        if CTX["remote_mgr"]:
+            CTX["remote_mgr"].update(remote={"enabled": True})
+    if CTX["remote_mgr"]:
+        CTX["remote_mgr"].update(notifications=saved)
+    _remote_refresh.set()
+    with _change:
+        _change.notify_all()
+    sid, rkey, skey = keys
+    base = n["server"].rstrip("/")
+    return {"server": base, "cmd_topic": f"{n['topic']}-cmd", "state_topic": f"{n['topic']}-state",
+            "sid": sid, "rkey": rkey, "skey": skey}
+
+
+# ── Automations ────────────────────────────────────────────────────────────────
+# "When <trigger> [only if <condition>] do <action>". No action opens the door, and
+# closing needs the contact sensor to confirm the door is open (like auto-close).
+AUTO_TRIGGERS = {"time", "door_opened", "door_closed", "car_arrived", "car_left"}
+AUTO_CONDITIONS = {"", "door_open", "door_closed", "car_present", "car_away"}
+AUTO_ACTIONS = {"close_door", "light", "lock_on", "lock_off", "notify"}
+AUTOMATIONS = []
+_auto_lock = threading.Lock()
+
+
+def clean_automations(rules) -> list:
+    """Validate a list of rules from the app. Raises ValueError with a readable message."""
+    if not isinstance(rules, list) or len(rules) > 50:
+        raise ValueError("Send a list of up to 50 automations")
+    out = []
+    for r in rules:
+        if not isinstance(r, dict):
+            raise ValueError("Each automation must be an object")
+        trig, cond, act = r.get("trigger"), r.get("only_if") or "", r.get("action")
+        if trig not in AUTO_TRIGGERS or cond not in AUTO_CONDITIONS or act not in AUTO_ACTIONS:
+            raise ValueError("Unknown trigger, condition or action")
+        rid = re.sub(r"[^a-z0-9]", "", str(r.get("id") or "").lower())[:16] or secrets.token_hex(4)
+        rule = {"id": rid, "enabled": r.get("enabled") is not False,
+                "trigger": trig, "only_if": cond, "action": act}
+        if trig == "time":
+            at = str(r.get("at") or "")
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+                raise ValueError("Time must look like 23:00")
+            rule["at"] = at
+        if act == "notify":
+            rule["text"] = " ".join(str(r.get("text") or "Halo automation").split())[:120]
+        out.append(rule)
+    return out
+
+
+def _auto_condition_ok(cond: str) -> bool:
+    with state_lock:
+        door, car = door_info["state"], door_info["car"]["state"]
+    return {"": True, "door_open": door == "OPEN", "door_closed": door == "CLOSED",
+            "car_present": car == "present", "car_away": car == "away"}[cond]
+
+
+def run_automation(rule: dict, why: str) -> str:
+    """Run one rule's action now (if its condition holds). Returns what happened."""
+    if not rule.get("enabled", True) or not _auto_condition_ok(rule.get("only_if", "")):
+        return "skipped: condition not met"
+    act = rule["action"]
+    try:
+        if act == "close_door":
+            with state_lock:
+                st, sensor = door_info["state"], dict(door_info["sensor"])
+            if st == "CLOSED":
+                return "skipped: already closed"
+            if not (sensor["connected"] and sensor["state"] == "open" and st == "OPEN"):
+                add_log("Automation", f"{why}: didn't close the door (the contact sensor must confirm it's open)", False)
+                return "blocked: needs the contact sensor"
+            command_door("close", source="Automation")
+        elif act == "light":
+            command_light("toggle", source="Automation")
+        elif act in ("lock_on", "lock_off"):
+            set_lock(act == "lock_on")
+            notify_change()
+        elif act == "notify":
+            send_notification("Halo Automation", rule.get("text") or why, force=True)
+    except LockedError:
+        add_log("Automation", f"{why}: blocked by the remote lock", False)
+        return "blocked: remote lock"
+    except Exception as e:
+        add_log("Automation", f"{why}: failed ({e})", False)
+        return f"failed: {e}"
+    add_log("Automation", f"{why}: {AUTO_LABELS[act]}", True)
+    return "done"
+
+
+AUTO_LABELS = {"close_door": "closed the door", "light": "pressed the light", "lock_on": "turned the remote lock on",
+               "lock_off": "turned the remote lock off", "notify": "sent an alert"}
+TRIGGER_LABELS = {"door_opened": "Door opened", "door_closed": "Door closed",
+                  "car_arrived": "Car arrived", "car_left": "Car left"}
+
+
+def fire_automations(trigger: str, at: str = None):
+    with _auto_lock:
+        rules = [dict(r) for r in AUTOMATIONS]
+    for r in rules:
+        if r["trigger"] == trigger and (trigger != "time" or r.get("at") == at):
+            why = f"At {at}" if trigger == "time" else TRIGGER_LABELS[trigger]
+            threading.Thread(target=run_automation, args=(r, why), daemon=True).start()
+
+
+def _automation_worker():
+    """Watch the door and car for edges, and the clock for time rules."""
+    with state_lock:
+        prev_door, prev_car = door_info["state"], door_info["car"]["state"]
+    last_version, last_minute = None, local_dt().strftime("%H:%M")
+    while True:
+        with _change:
+            _change.wait_for(lambda: _version != last_version, timeout=max(1.0, 60 - local_dt().second))
+            last_version = _version
+        with state_lock:
+            door, car = door_info["state"], door_info["car"]["state"]
+        if door != prev_door and door in ("OPEN", "CLOSED"):
+            fire_automations("door_opened" if door == "OPEN" else "door_closed")
+        if car != prev_car and car in ("present", "away"):
+            fire_automations("car_arrived" if car == "present" else "car_left")
+        if door in ("OPEN", "CLOSED"):
+            prev_door = door
+        prev_car = car
+        minute = local_dt().strftime("%H:%M")
+        if minute != last_minute:
+            last_minute = minute
+            fire_automations("time", minute)
+
+
+def set_automations(rules: list) -> list:
+    rules = clean_automations(rules)
+    with _auto_lock:
+        AUTOMATIONS[:] = rules
+    if CTX["remote_mgr"]:
+        CTX["remote_mgr"].update(automations=rules)
+    notify_change()
+    return rules
+
+
+# ── Apple Home, built in (see homekit.py) ──────────────────────────────────────
+HOMEKIT = {"enabled": False, "hk": None, "missing": False}
+HOMEKIT_STATE_FILE = os.path.join(BASE_DIR, "halo_homekit.state")
+
+
+def _hk_door(cmd: str):
+    try:
+        command_door(cmd, source="Apple Home")
+    except LockedError:
+        add_log("Door", "Blocked: remote lock is on (Apple Home)", success=False)
+    except Exception as e:
+        add_log("Door", f"Apple Home command failed: {e}", success=False)
+    if HOMEKIT["hk"]:
+        HOMEKIT["hk"].update()                          # show the real state again if nothing moved
+
+
+def _hk_light():
+    try:
+        command_light("toggle", source="Apple Home")
+    except Exception as e:
+        add_log("Light", f"Apple Home command failed: {e}", success=False)
+
+
+def start_homekit():
+    if HOMEKIT["hk"]:
+        return
+    try:
+        import homekit
+    except ImportError:
+        HOMEKIT["missing"] = True
+        logger.warning("[HomeKit] Apple Home needs HAP-python: sudo pip3 install HAP-python --break-system-packages")
+        return
+    HOMEKIT["missing"] = False
+    hk = homekit.HomeKit(HOMEKIT_STATE_FILE, {"door": _hk_door, "light": _hk_light,
+                                              "door_state": lambda: door_info["state"]})
+    hk.start()
+    HOMEKIT["hk"] = hk
+    if not hk.error:
+        logger.info(f"[HomeKit] Apple Home ready on port {homekit.PORT}")
+
+
+def stop_homekit():
+    hk, HOMEKIT["hk"] = HOMEKIT["hk"], None
+    if hk:
+        hk.stop()
+
+
+def homekit_public() -> dict:
+    hk = HOMEKIT["hk"]
+    return {"enabled": HOMEKIT["enabled"], "installed": not HOMEKIT["missing"],
+            **(hk.info() if hk else {"running": False, "error": None})}
+
+
+def _homekit_watcher():
+    """Keep the Home app's door in step with Halo."""
+    last_version, last_state = None, None
+    while True:
+        with _change:
+            _change.wait_for(lambda: _version != last_version, timeout=60)
+            last_version = _version
+        st = door_info["state"]
+        if st != last_state and HOMEKIT["hk"]:
+            HOMEKIT["hk"].update()
+            last_state = st
 
 
 # ── Halo notifications (Web Push) ──────────────────────────────────────────────
@@ -2147,7 +2489,7 @@ def get_auth() -> AuthStore:
 
 
 # What a guest may do: watch, open/close, light, keep-open, alerts on their phone
-GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key"}
+GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key", "/api/remote"}
 GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
               "/api/push/subscribe", "/api/push/unsubscribe"}
 ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
@@ -2193,6 +2535,8 @@ def redact_for_guest(st: dict) -> dict:
     if isinstance(n, dict):
         st["notifications"] = {k: v for k, v in n.items() if k not in ("topic", "app_url", "server", "icon_url")}
     st["duplicates"] = {"others": [], "self_unit": None}
+    st.pop("homekit", None)
+    st.pop("automations", None)
     return st
 
 
@@ -2310,6 +2654,11 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 return
         if path == "/api/auth/token":
             return self.handle_auth_token({})
+        if path == "/api/remote":
+            r = remote_setup(self.token) if self.token else None
+            if not r:
+                return self.send_json({"success": False, "error": "Sign in on this device first"}, 403)
+            return self.send_json({"success": True, **r})
         if path == "/api/status":
             return self.send_json(self._status_for_role())
         if path == "/api/events":
@@ -2382,6 +2731,10 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/sensors/remove": self.handle_sensors_remove,
             "/api/bridge/restart": self.handle_bridge_restart,
             "/api/bridge": self.handle_bridge_settings,
+            "/api/homekit": self.handle_homekit,
+            "/api/automations": self.handle_automations,
+            "/api/automations/run": self.handle_automation_run,
+            "/api/homekit/reset": self.handle_homekit_reset,
             "/api/auto-close": self.handle_auto_close,
             "/api/auto-close/hold": self.handle_auto_close_hold,
             "/api/light": self.handle_light, "/api/light/state": self.handle_light_state,
@@ -2727,6 +3080,37 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             add_log("Wyze Bridge", "Auto-reconnect on" if BRIDGE["watchdog"] else "Auto-reconnect off", True)
         self.send_json({"success": True, "bridge": {**BRIDGE_INFO, "watchdog": BRIDGE["watchdog"]}})
 
+    def handle_homekit(self, data: dict):
+        if isinstance(data.get("enabled"), bool):
+            HOMEKIT["enabled"] = data["enabled"]
+            if CTX["remote_mgr"]:
+                CTX["remote_mgr"].update(homekit={"enabled": HOMEKIT["enabled"]})
+            start_homekit() if HOMEKIT["enabled"] else stop_homekit()
+            add_log("Apple Home", "Built-in Apple Home on" if HOMEKIT["enabled"] else "Built-in Apple Home off", True)
+            notify_change()
+        self.send_json({"success": True, "homekit": homekit_public()})
+
+    def handle_automations(self, data: dict):
+        try:
+            rules = set_automations(data.get("automations"))
+        except ValueError as e:
+            return self.send_json({"success": False, "error": str(e)}, 400)
+        self.send_json({"success": True, "automations": rules})
+
+    def handle_automation_run(self, data: dict):
+        rule = next((r for r in AUTOMATIONS if r["id"] == data.get("id")), None)
+        if not rule:
+            return self.send_json({"success": False, "error": "No such automation"}, 404)
+        self.send_json({"success": True, "result": run_automation({**rule, "enabled": True}, "Run now")})
+
+    def handle_homekit_reset(self, data: dict):
+        if not HOMEKIT["hk"]:
+            return self.send_json({"success": False, "error": "Turn on Apple Home first"}, 400)
+        HOMEKIT["hk"].reset()
+        add_log("Apple Home", "Pairing reset: add Halo to the Home app again", True)
+        notify_change()
+        self.send_json({"success": True, "homekit": homekit_public()})
+
     def handle_auto_close(self, data: dict):
         try:
             r = configure_auto_close(**{k: v for k, v in data.items() if k in ("enabled", "minutes")})
@@ -2946,6 +3330,8 @@ def build_status(remote_mgr: RemoteManager, radio: CC1101) -> dict:
             "check": dict(RADIO_CHECK),
         },
         "recent_logs": list(activity_log)[:20],
+        "homekit": homekit_public(),
+        "automations": list(AUTOMATIONS),
     }
 
 
@@ -2972,7 +3358,8 @@ def get_local_ip() -> str:
 # a copy has finished and the new code compiles, restarts itself in place when
 # the door isn't moving and the radio is idle.
 CODE_FILES = [os.path.join(BASE_DIR, f) for f in
-              ("web_server.py", "cc1101.py", "security_plus.py", "remote_manager.py", "garage_door.py")]
+              ("web_server.py", "cc1101.py", "security_plus.py", "remote_manager.py", "garage_door.py",
+               "auth.py", "webpush.py", "homekit.py")]
 UPDATE = {"restart_needed": False, "error": None, "auto_restart": True}
 
 
@@ -3349,6 +3736,17 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
         NOTIFY.update({k: v for k, v in saved_n.items() if k in NOTIFY})
     threading.Thread(target=_door_notifier, daemon=True).start()
     threading.Thread(target=_ntfy_relay_worker, daemon=True, name="ntfy-buttons").start()
+    REMOTE["enabled"] = bool((remote_mgr.config.get("remote") or {}).get("enabled"))
+    threading.Thread(target=_remote_state_publisher, daemon=True, name="remote-state").start()
+    HOMEKIT["enabled"] = bool((remote_mgr.config.get("homekit") or {}).get("enabled"))
+    if HOMEKIT["enabled"]:
+        threading.Thread(target=start_homekit, daemon=True).start()
+    threading.Thread(target=_homekit_watcher, daemon=True, name="homekit-sync").start()
+    try:
+        AUTOMATIONS[:] = clean_automations(remote_mgr.config.get("automations") or [])
+    except ValueError as e:
+        logger.warning(f"[Automation] Saved automations ignored: {e}")
+    threading.Thread(target=_automation_worker, daemon=True, name="automations").start()
     BRIDGE.update({k: v for k, v in (remote_mgr.config.get("bridge") or {}).items() if k in BRIDGE or k == "interval"})
     AUTO_CLOSE.update({k: v for k, v in (remote_mgr.config.get("auto_close") or {}).items() if k in AUTO_CLOSE})
     threading.Thread(target=_bridge_watchdog, daemon=True).start()

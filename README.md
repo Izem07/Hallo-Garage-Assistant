@@ -488,6 +488,60 @@ What you get in Apple Home:
 
 ---
 
+## Smart Home (Settings > Smart Home)
+
+### Away from home, without Tailscale
+On mobile data the Halo app keeps working through **ntfy**, the same free service Halo uses for alerts: the **door, light, remote lock and Keep Open**. Settings need home Wi-Fi.
+
+* **Set up a phone once:** open the Halo Home Screen app at home, from Halo's **https** address (see [Halo Notifications](#halo-notifications-with-the-halo-icon)), and sign in. The phone saves its keys and a copy of the app. Settings > Smart Home shows **This Device: Ready**.
+* **Away:** open Halo as usual. If it can't reach the Pi, it switches to **Away** (shown top right) within a few seconds, and back to the direct connection when you're home.
+* **How it stays safe:** your phone never connects to the Pi. Each tap is a command signed with that phone's own key, valid for 2 minutes and only once. Halo posts the door state encrypted (AES-256), so ntfy sees nothing readable. Guests can use the door and light but not the remote lock. **Sign Out All Devices** cuts off every phone, away too.
+* It needs the https address because phones only keep an offline copy of a web app, and allow its encryption, on secure sites.
+
+### Apple Home, built in
+Halo can talk to Apple Home itself, instead of through Homebridge:
+
+```bash
+sudo pip3 install HAP-python --break-system-packages
+```
+
+Restart Halo, then turn on **Built-in Apple Home** in Settings > Smart Home. In the Home app: **+ > Add Accessory > More Options**, pick **Halo**, and enter the setup code from Halo. You get the garage door and a Garage Light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Halo uses port 51827, so both can run while you switch. **Reset Pairing** forgets the pairing and makes a new code (remove Halo from the Home app first). Away from home, the Home app still needs an Apple TV or HomePod: that's Apple's rule.
+
+### Automations
+**When** (a time of day, the door opens or closes, the car arrives or leaves), **only if** (the door is open or closed, the car is home or away), **do** (close the door, press the light, turn the remote lock on or off, send an alert). Examples: close the door at 23:00 if it's open; turn the remote lock on when the car leaves. Tap an automation to **Run Now** or **Delete**; the switch pauses it.
+
+* Automations **never open the door**.
+* **Close the door** only runs when the contact sensor confirms the door is open, because the remote is a toggle and a wrong guess would open it.
+* Every run is in the Activity tab, marked *Automation*.
+
+## Home Assistant
+
+Halo announces itself to Home Assistant over MQTT (MQTT discovery), so there's nothing to install on the Halo side. Home Assistant adds one device, **Halo Garage**, with:
+
+| Entity | Type | What it does |
+| :--- | :--- | :--- |
+| Halo Garage Door | Garage door (cover) | Open / close, and shows opening / closing / open / closed |
+| Halo Garage Light | Button | Presses the opener's light button (Halo can't see the light, so it's a press, not on/off) |
+| Halo Garage Remote Lock | Switch | Turns Halo's remote lock on and off |
+| Halo Garage Car | Presence sensor | Car in the garage or away |
+| Halo Garage Motion | Motion sensor | The car bay motion sensor |
+
+Your Wyze sensors show up too, because `wyzesense2mqtt` announces them the same way.
+
+**Set up** (Home Assistant in Docker on the Pi, next to the broker):
+
+```bash
+sudo docker run -d --name homeassistant --restart=unless-stopped --net=host   -v /home/izem07/homeassistant:/config -e TZ=America/New_York   ghcr.io/home-assistant/home-assistant:stable
+```
+
+Open `http://<pi-ip>:8123`, create your account, then **Settings > Devices & services > Add integration > MQTT**, broker `127.0.0.1`, port `1883`. **Halo Garage** appears within a few seconds.
+
+* **From anywhere without Tailscale:** turn on **Home Assistant Cloud** (Nabu Casa, paid) in Home Assistant's settings. The Home Assistant app then works on mobile data. This puts your garage door on the internet behind your Home Assistant login: turn on two-step login (multi-factor authentication) for your Home Assistant user.
+* **Apple Home:** Home Assistant's **HomeKit Bridge** integration can share Halo Garage with Apple Home, instead of Homebridge. Use one of the two, not both, or the door shows up twice. Apple Home away from home still needs an Apple TV or HomePod.
+* The Pi 3B+ has 1 GB of memory. Home Assistant needs a few hundred MB, so if memory runs short, drop Homebridge in favour of the HomeKit Bridge.
+
+---
+
 ## Auto-Close
 
 Halo can close the garage door if it's been left open. Turn it on in **Device → Auto-Close** and pick 5, 10, 15, 30 or 60 minutes.

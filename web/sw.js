@@ -1,9 +1,24 @@
 // Halo service worker: shows Halo notifications (with the Halo icon) even when the
-// app is closed. It does no caching, so it never serves an old version of Halo.
+// app is closed, and keeps a copy of the app so it opens away from home (it then
+// talks to Halo through ntfy). Always tries the Pi first, so it never shows an old
+// version of Halo while the Pi can be reached.
 "use strict";
+
+const CACHE = "halo-app";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", event => {
+  const req = event.request, url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // Away from home the Pi's address may hang instead of failing: give up after 4 s and use the copy.
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000));
+  event.respondWith(Promise.race([fetch(req), timeout]).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+    return res;
+  }).catch(() => caches.match(req).then(hit => hit || (req.mode === "navigate" ? caches.match("/") : Response.error()))));
+});
 
 self.addEventListener("push", event => {
   let data = {};

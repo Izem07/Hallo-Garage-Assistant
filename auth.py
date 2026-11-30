@@ -6,6 +6,8 @@ Stored in halo_auth.json (owner-only file, never committed):
   sessions           SHA-256 of each session token -> role, device, created, last seen
   integration_token  for other programs/devices (ESPHome, a remote Homebridge)
   action_key         signs the Close Door / Keep Open links in alerts
+  status_key         encrypts the door status Halo posts to ntfy for remote use
+  sessions[*].rkey   per-device key that signs remote commands sent through ntfy
 """
 import hashlib
 import hmac
@@ -86,6 +88,9 @@ class AuthStore:
                 if not self.data.get(key):
                     self.data[key] = secrets.token_urlsafe(32)
                     changed = True
+            if not self.data.get("status_key"):
+                self.data["status_key"] = secrets.token_hex(32)
+                changed = True
             if not isinstance(self.data.get("sessions"), dict):
                 self.data["sessions"] = {}
                 changed = True
@@ -154,7 +159,7 @@ class AuthStore:
         now = int(time.time())
         sessions = self.data["sessions"]
         sessions[_token_id(token)] = {"role": role, "device": (device or "Device")[:40],
-                                      "created": now, "last": now}
+                                      "created": now, "last": now, "rkey": secrets.token_hex(32)}
         if len(sessions) > MAX_SESSIONS:         # drop the least recently used
             for k, _ in sorted(sessions.items(), key=lambda kv: kv[1].get("last", 0))[:len(sessions) - MAX_SESSIONS]:
                 sessions.pop(k, None)
@@ -191,7 +196,32 @@ class AuthStore:
         with self.lock:
             self.data["sessions"] = {k: v for k, v in self.data["sessions"].items()
                                      if k == keep or (role and v.get("role") != role)}
+            self.data["status_key"] = secrets.token_hex(32)     # signed-out phones can't read status either
             self._save()
+
+    # ── remote use through ntfy ──────────────────────────────────────────────
+    def remote_keys(self, token: str):
+        """(session id, this device's command key, status key) for a signed-in session, or None."""
+        sid = _token_id(token or "")
+        with self.lock:
+            s = self.data["sessions"].get(sid)
+            if not s:
+                return None
+            if not s.get("rkey"):                       # session from before remote use
+                s["rkey"] = secrets.token_hex(32)
+                self._save()
+            return sid, s["rkey"], self.data["status_key"]
+
+    def remote_keys_status(self) -> str:
+        return self.data["status_key"]
+
+    def remote_session(self, sid: str):
+        """The session a remote command claims to come from (a copy), or None if it's gone."""
+        with self.lock:
+            s = self.data["sessions"].get(str(sid))
+            if not s or time.time() - s.get("last", 0) > SESSION_DAYS * 86400:
+                return None
+            return dict(s)
 
     # ── actions ──────────────────────────────────────────────────────────────
     def setup(self, pin, device: str) -> str:
