@@ -2493,7 +2493,7 @@ GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key", "/api/r
 GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
               "/api/push/subscribe", "/api/push/unsubscribe"}
 ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
-AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
+AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/claim"}
 COOKIE_TLS, COOKIE_PLAIN = "__Host-halo", "halo_session"
 _own_ips = {"ips": set(), "at": 0.0}
 
@@ -2537,6 +2537,7 @@ def redact_for_guest(st: dict) -> dict:
     st["duplicates"] = {"others": [], "self_unit": None}
     st.pop("homekit", None)
     st.pop("automations", None)
+    st.pop("auth_requests", None)
     return st
 
 
@@ -2602,12 +2603,24 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 return v.strip()
         return None
 
+    def _via_tunnel(self) -> bool:
+        """Came through a proxy or tunnel (Tailscale Funnel/Serve, Cloudflare Tunnel): from outside."""
+        return any(k.lower() in ("forwarded", "x-real-ip") or k.lower().startswith(("x-forwarded-", "tailscale-", "cf-"))
+                   for k in self.headers.keys())
+
+    def _client_key(self) -> str:
+        """Who to count wrong PINs against: the visitor's own address, even through a tunnel."""
+        if self._via_tunnel():
+            cf = self.headers.get("Cf-Connecting-Ip")
+            xff = [x.strip() for x in (self.headers.get("X-Forwarded-For") or "").split(",") if x.strip()]
+            return (cf or (xff[-1] if xff else None) or self.client_address[0])[:45]   # last entry: added by the proxy
+        return self.client_address[0]
+
     def _from_this_pi(self) -> bool:
         """A program on the Pi (Homebridge, scripts), not a browser or a proxy in front of Halo."""
-        if self.client_address[0] not in own_ips():
-            return False
-        return not any(self.headers.get(h) for h in
-                       ("Origin", "Referer", "X-Forwarded-For", "Forwarded", "X-Real-IP", "Tailscale-User-Login"))
+        if self.client_address[0] not in own_ips() or self._via_tunnel():
+            return False      # tunnels also arrive from the Pi itself
+        return not any(self.headers.get(h) for h in ("Origin", "Referer"))
 
     def _identify(self):
         """Sets self.role: admin, guest, integration, local or None; self.token: session token."""
@@ -2689,6 +2702,8 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/setup": self.handle_auth_setup,
             "/api/auth/login": self.handle_auth_login,
             "/api/auth/logout": self.handle_auth_logout,
+            "/api/auth/claim": self.handle_auth_claim,
+            "/api/auth/approve": self.handle_auth_approve,
             "/api/auth/logout-all": self.handle_auth_logout_all,
             "/api/auth/pin": self.handle_auth_pin,
             "/api/auth/guest": self.handle_auth_guest,
@@ -2801,27 +2816,53 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
 
     def handle_auth_status(self):
         a = get_auth()
-        r = {"success": True, **a.public(self.client_address[0]), "https": self._tls(),
+        r = {"success": True, **a.public(self._client_key()), "https": self._tls(),
              "signed_in": self.role in ("admin", "guest"), "role": self.role}
         if self.role == "admin":
             r.update(a.admin_info())
         self.send_json(r)
 
     def handle_auth_setup(self, data: dict):
+        if self._via_tunnel():
+            raise AuthError("Set up Halo at home first, not through a public address", "setup_from_home", 403)
+        self._setup(data)
+
+    def _setup(self, data: dict):
         token = get_auth().setup(data.get("pin"), self._device(data))
         add_log("Sign-in", "Admin PIN set up", True)
         self.send_json({"success": True, "role": "admin"}, headers=self._cookie(token))
 
     def handle_auth_login(self, data: dict):
-        role = str(data.get("role") or "admin")
+        role, who = str(data.get("role") or "admin"), self._client_key()
         try:
-            token = get_auth().login(role, data.get("pin"), self.client_address[0], self._device(data))
+            if self._via_tunnel():
+                # From outside: a correct PIN only asks an Admin to let this device in.
+                get_auth().verify_login(role, data.get("pin"), who)
+                rid, secret = get_auth().request_access(role, self._device(data), who)
+                msg = f"{self._device(data)} wants to sign in as {role.title()} from outside your home ({who})."
+                add_log("Sign-in", msg + " Waiting for approval.", True)
+                send_notification("Halo Sign-in Request", msg + " Approve or decline it in Halo: Settings > Account.", force=True)
+                notify_change()
+                return self.send_json({"success": True, "pending": True, "request_id": rid, "secret": secret, "role": role})
+            token = get_auth().login(role, data.get("pin"), who, self._device(data))
         except AuthError as e:
             if e.code in ("wrong_pin", "locked"):
-                add_log("Sign-in", f"Wrong {role} PIN from {self.client_address[0]}", False)
+                add_log("Sign-in", f"Wrong {role} PIN from {who}", False)
             raise
         add_log("Sign-in", f"{role.title()} signed in on {self._device(data)}", True)
         self.send_json({"success": True, "role": role}, headers=self._cookie(token))
+
+    def handle_auth_claim(self, data: dict):
+        token = get_auth().claim_request(data.get("request_id"), data.get("secret"))
+        role = get_auth().session_role(token)
+        add_log("Sign-in", f"{str(role).title()} signed in from outside (approved)", True)
+        self.send_json({"success": True, "role": role}, headers=self._cookie(token))
+
+    def handle_auth_approve(self, data: dict):
+        r = get_auth().decide_request(data.get("id"), data.get("approve") is True)
+        add_log("Sign-in", f"{'Approved' if r['state'] == 'approved' else 'Declined'} {r['device']} ({r['role']}) from {r['ip']}", True)
+        notify_change()
+        self.send_json({"success": True, "state": r["state"]})
 
     def handle_auth_logout(self, data: dict):
         get_auth().logout(self.token)
@@ -2834,7 +2875,7 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"success": True}, headers=hdr)
 
     def handle_auth_pin(self, data: dict):
-        get_auth().change_admin_pin(data.get("current"), data.get("new"), self.token, self.client_address[0])
+        get_auth().change_admin_pin(data.get("current"), data.get("new"), self.token, self._client_key())
         add_log("Sign-in", "Admin PIN changed; other Admin devices signed out", True)
         self.send_json({"success": True})
 
@@ -3332,6 +3373,7 @@ def build_status(remote_mgr: RemoteManager, radio: CC1101) -> dict:
         "recent_logs": list(activity_log)[:20],
         "homekit": homekit_public(),
         "automations": list(AUTOMATIONS),
+        "auth_requests": get_auth().requests_public(),
     }
 
 

@@ -538,6 +538,12 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
         </button>
       </div>
 
+      <div id="reqWrap" class="admin-only" hidden>
+        <div class="group-h" id="reqSec">Sign-in Requests</div>
+        <div class="list" id="reqList"></div>
+        <div class="group-f">Someone entered a correct PIN from outside your home (a public address such as Tailscale Funnel). Approve only devices you recognise.</div>
+      </div>
+
       <div class="group-h" id="acctSec">Account</div>
       <div class="list">
         <div class="row"><span class="lbl">Signed In As</span><span class="val" id="acctRole">Admin</span></div>
@@ -1133,7 +1139,7 @@ function drawDots() {
   [...$("padDots").children].forEach((d, i) => d.classList.toggle("on", i < padVal.length));
 }
 function padKey(k) {
-  if (authBusy || !padMode) return;
+  if (authBusy || !padMode || padMode === "wait") return;
   if (k === "del") padVal = padVal.slice(0, -1);
   else if (k === "ok") { if (padVal) padSubmit(); return; }
   else if (padVal.length < (padLegacy() ? 32 : 6)) padVal += k;
@@ -1149,6 +1155,7 @@ function padFail(msg) {
   padVal = ""; setTimeout(drawDots, 250);
 }
 function padCancel() {
+  if (padMode === "wait") { clearTimeout(approvalT); padMode = null; $("padKeys").hidden = $("padDots").hidden = false; return showAuthScreen(authInfo); }
   if (padMode === "confirm") return showPad("setup");
   showAuthScreen(authInfo);
 }
@@ -1167,6 +1174,7 @@ async function padLogin(pin) {
   authBusy = true;
   try {
     const d = await authSend("/api/auth/login", { role: pinRole, pin, device: deviceName() });
+    if (d.pending) return waitForApproval(d);
     authInfo = { ...authInfo, signed_in: true, role: d.role };
     enterApp(d.role);
     refreshAuthInfo();
@@ -1175,6 +1183,37 @@ async function padLogin(pin) {
     if (e.code === "guest_disabled" || e.code === "setup_required") return initAuth();
     if (padMode) padFail(e.message); else toast(e.message, false);
   } finally { authBusy = false; }
+}
+// Signed in from outside home: wait until an Admin approves this device.
+let approvalT;
+function waitForApproval(req) {
+  padMode = "wait";
+  $("authTitle").textContent = "Waiting for Approval";
+  $("authSubtitle").textContent = "Your PIN was right. Because you're signing in from outside home, an Admin has to approve this device: Halo sent them an alert (Settings > Account).";
+  $("padKeys").hidden = $("padDots").hidden = true;
+  $("pinErr").textContent = "";
+  $("padCancel").hidden = false; $("padCancel").textContent = "Cancel";
+  const tick = async () => {
+    if (padMode !== "wait") return;
+    let r, d = {};
+    try {
+      r = await fetch("/api/auth/claim", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: req.request_id, secret: req.secret }), signal: withTimeout(8000) });
+      d = await r.json().catch(() => ({}));
+    } catch { approvalT = setTimeout(tick, 4000); return; }
+    if (r.ok && d.success) {
+      $("padKeys").hidden = $("padDots").hidden = false;
+      authInfo = { ...authInfo, signed_in: true, role: d.role };
+      enterApp(d.role); refreshAuthInfo();
+      return toast("Approved. You're signed in.");
+    }
+    if (d.code === "pending") { approvalT = setTimeout(tick, 3000); return; }
+    $("padKeys").hidden = $("padDots").hidden = false;
+    padMode = null;
+    showAuthScreen(authInfo, d.code === "request_denied" ? "Sign-in Declined" : "Request Expired",
+      d.code === "request_denied" ? "An Admin declined this sign-in." : "Nobody approved it within 10 minutes. Sign in again to send a new request.");
+  };
+  approvalT = setTimeout(tick, 2000);
 }
 async function padSetup(pin) {
   authBusy = true;
@@ -1367,6 +1406,18 @@ const COND_TXT = { "": "", door_open: "only if the door is open", door_closed: "
                    car_present: "only if the car is home", car_away: "only if the car is away" };
 const ACT_TXT = { close_door: "close the door", light: "press the light", lock_on: "turn the remote lock on",
                   lock_off: "turn the remote lock off", notify: "send an alert" };
+function renderRequests(d) {
+  const reqs = d.auth_requests;
+  if (!reqs) return;
+  $("reqWrap").hidden = !reqs.length;
+  const key = JSON.stringify(reqs.map(r => r.id));
+  if ($("reqList").dataset.key === key) return;
+  $("reqList").dataset.key = key;
+  $("reqList").innerHTML = reqs.map(r => `<div class="row"><span class="lbl">${esc(r.device)} &middot; ${r.role === "guest" ? "Guest" : "Admin"}<small>From ${esc(r.ip)}, ${esc(ago(new Date(r.created * 1000).toISOString()))}</small></span>
+    <button class="btn-text" onclick="decideRequest('${esc(r.id)}', false)" style="color:var(--red)">Decline</button>
+    <button class="btn-text" onclick="decideRequest('${esc(r.id)}', true)" style="font-weight:600">Approve</button></div>`).join("");
+}
+const decideRequest = (id, approve) => act(() => api("/api/auth/approve", { id, approve }), approve ? "Approved" : "Declined");
 function renderSmart(d) {
   if (!d.homekit || !d.automations) return;                    // guests don't get these
   const hk = d.homekit, rules = d.automations;
@@ -2080,6 +2131,7 @@ function render(d) {
 
   renderHub(d);
   renderSmart(d);
+  renderRequests(d);
 
   // Door alerts
   const n = d.notifications || {};

@@ -498,6 +498,31 @@ On mobile data the Halo app keeps working through **ntfy**, the same free servic
 * **How it stays safe:** your phone never connects to the Pi. Each tap is a command signed with that phone's own key, valid for 2 minutes and only once. Halo posts the door state encrypted (AES-256), so ntfy sees nothing readable. Guests can use the door and light but not the remote lock. **Sign Out All Devices** cuts off every phone, away too.
 * It needs the https address because phones only keep an offline copy of a web app, and allow its encryption, on secure sites.
 
+### The whole Halo app from anywhere (Tailscale Funnel)
+Funnel gives the Pi a public https address, so the full app works on any phone or computer with no Tailscale app on it. It works like Home Assistant Cloud: the Pi connects out to Tailscale's relays, and nothing opens on your router. Free, no domain needed.
+
+1. **Tailscale admin console:** DNS > turn on **HTTPS Certificates** (already on if you use Halo notifications). Then Access Controls > allow Funnel for the Pi (the console offers a one-click "Enable Funnel").
+2. **On the Pi:**
+   ```bash
+   sudo tailscale funnel --bg 8080
+   tailscale funnel status          # shows your address: https://<pi-name>.<tailnet>.ts.net
+   ```
+3. Open that address on your phone, sign in with your PIN, and add it to the Home Screen.
+
+To turn it off: `sudo tailscale funnel reset`.
+
+**Security: new devices need your approval.** Anyone on the internet can open the address, but:
+
+* **Signing in through Funnel only sends a request.** Even with the right PIN, a new device waits on a *Waiting for Approval* screen. You get a **Halo Sign-in Request** alert, and the request shows at the top of **Settings > Account**, with the device and its internet address. Tap **Approve** or **Decline** on a device that's already signed in. Requests expire after 10 minutes.
+* **Devices you signed in at home** keep working through Funnel with no request. Sign in at home first and you'll rarely see one.
+* **Guest without a PIN** needs approval through Funnel too, so it can't be used by strangers.
+* **First-time setup** (choosing the Admin PIN) only works at home.
+* **Wrong PINs** pause sign-in for that visitor's own address, so a stranger can't lock you out.
+* Requests through Funnel never count as a program on the Pi, and the Integration Token still works for your own scripts.
+* **Sign Out All Devices** removes every approved device at once.
+
+Halo's web server hasn't had a professional security review, so if you don't need the full app away from home, Tailscale (private) or [away mode through ntfy](#away-from-home-without-tailscale) is safer.
+
 ### Apple Home, built in
 Halo can talk to Apple Home itself, instead of through Homebridge:
 

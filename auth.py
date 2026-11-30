@@ -25,6 +25,8 @@ FAILS_BEFORE_LOCK = 5
 LOCK_BASE_SEC = 30
 LOCK_MAX_SEC = 15 * 60
 ACTION_LINK_SEC = 6 * 3600          # alert buttons work for 6 hours
+REQUEST_SEC = 600                   # a sign-in request from outside waits 10 minutes for approval
+MAX_REQUESTS = 20
 
 
 class AuthError(Exception):
@@ -71,6 +73,7 @@ class AuthStore:
         self.lock = threading.RLock()
         self.data = {}
         self.fails = {}          # client -> {"count", "locks", "until"}
+        self.requests = {}       # sign-ins from outside (a public tunnel) waiting for an Admin: id -> request
         self.load()
 
     # ── storage ──────────────────────────────────────────────────────────────
@@ -236,6 +239,12 @@ class AuthStore:
             return self._new_session("admin", device)
 
     def login(self, role: str, pin, client: str, device: str) -> str:
+        self.verify_login(role, pin, client)
+        with self.lock:
+            return self._new_session(role, device)
+
+    def verify_login(self, role: str, pin, client: str):
+        """Check a sign-in (PIN, lockout) without starting a session. Raises AuthError."""
         if role not in ("admin", "guest"):
             raise AuthError("Choose Admin or Guest", "bad_role")
         self._check_locked(client)
@@ -245,16 +254,59 @@ class AuthStore:
         if role == "guest" and not rec:
             raise AuthError("Guest access is turned off", "guest_disabled", 403)
         if role == "guest" and rec.get("open"):
-            with self.lock:
-                return self._new_session("guest", device)
+            return
         if not isinstance(pin, str) or not _pin_matches(pin.strip(), rec):
             self._fail(client)
             left = self.locked_for(client)
             msg = (f"Too many wrong PINs. Try again in {left} s." if left else "Incorrect PIN. Please try again.")
             raise AuthError(msg, "locked" if left else "wrong_pin", 429 if left else 401, left or None)
         self.fails.pop(client, None)
+
+    # ── sign-in requests from outside, approved by an Admin ──────────────────
+    def _prune_requests(self):
+        now = time.time()
+        for rid in [k for k, r in self.requests.items() if now - r["created"] > REQUEST_SEC]:
+            self.requests.pop(rid, None)
+
+    def request_access(self, role: str, device: str, ip: str):
+        """After a correct PIN from outside: (request id, secret for the waiting device)."""
         with self.lock:
-            return self._new_session(role, device)
+            self._prune_requests()
+            if sum(1 for r in self.requests.values() if r["state"] == "pending") >= MAX_REQUESTS:
+                raise AuthError("Too many sign-in requests are waiting. Try again later.", "busy", 429)
+            rid, secret = secrets.token_hex(4), secrets.token_urlsafe(24)
+            self.requests[rid] = {"role": role, "device": (device or "Device")[:40], "ip": str(ip)[:45],
+                                  "created": time.time(), "secret": _token_id(secret), "state": "pending"}
+            return rid, secret
+
+    def requests_public(self) -> list:
+        with self.lock:
+            self._prune_requests()
+            return [{"id": k, "role": r["role"], "device": r["device"], "ip": r["ip"], "created": r["created"]}
+                    for k, r in self.requests.items() if r["state"] == "pending"]
+
+    def decide_request(self, rid: str, approve: bool):
+        with self.lock:
+            self._prune_requests()
+            r = self.requests.get(str(rid))
+            if not r or r["state"] != "pending":
+                raise AuthError("That request has expired", "no_request", 404)
+            r["state"] = "approved" if approve else "denied"
+            return dict(r)
+
+    def claim_request(self, rid: str, secret: str) -> str:
+        """The waiting device asks again: a session token once approved. Raises AuthError otherwise."""
+        with self.lock:
+            self._prune_requests()
+            r = self.requests.get(str(rid))
+            if not r or not hmac.compare_digest(_token_id(str(secret or "")), r["secret"]):
+                raise AuthError("This sign-in request expired. Sign in again.", "request_expired", 410)
+            if r["state"] == "pending":
+                raise AuthError("Waiting for approval", "pending", 202)
+            self.requests.pop(str(rid), None)
+            if r["state"] == "denied":
+                raise AuthError("Sign-in was declined", "request_denied", 403)
+            return self._new_session(r["role"], r["device"])
 
     def change_admin_pin(self, current, new, keep_token: str, client: str):
         self._check_locked(client)
