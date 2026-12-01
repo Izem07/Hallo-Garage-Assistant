@@ -184,6 +184,11 @@ def load_door_state():
             door_info["locked"] = saved.get("locked", False)
             if saved.get("car") in ("present", "away"):
                 door_info["car"].update(state=saved["car"], source="saved", reason="Restored after restart")
+            # Last thing the contact sensor said (Wyze only reports when the door moves). Not "connected"
+            # until it reports again, so auto-close still waits for a live confirmation.
+            for k, v in (saved.get("sensor") or {}).items():
+                if k in ("state", "battery", "signal_strength", "last_seen") and v is not None:
+                    door_info["sensor"][k] = v
             return
         except Exception as e:
             logger.warning(f"Could not load state from {sf}: {e}")
@@ -197,6 +202,7 @@ def save_door_state():
         "lightOn": door_info["light_on"],
         "locked": door_info["locked"],
         "car": door_info["car"]["state"],
+        "sensor": {k: door_info["sensor"][k] for k in ("state", "battery", "signal_strength", "last_seen")},
         "updatedAt": _now_iso(),
     }, indent=2)
     for sf in (STATE_FILE, DOCKER_STATE_FILE):

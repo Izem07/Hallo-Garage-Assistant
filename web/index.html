@@ -1935,14 +1935,15 @@ function render(d) {
   put("lockSub", "text", locked ? "Locked" : "Unlocked");
 
   // Sensor
-  const hasSensor = !!sen.connected;
+  // Last known state: a live report, the one saved before a restart, or your correction.
+  const hasSensor = sen.state === "open" || sen.state === "closed";
   const senOpen = sen.state === "open";
   put("tileSensor", "class", "tile " + (senOpen ? "orange" : "green") + (hasSensor ? " on" : ""));
   put("sensorSub", "text", hasSensor ? `${cap(sen.state)}${sen.battery != null ? " · " + sen.battery + "%" : ""}` : "No data");
   put("sName", "text", sen.name || "Door Sensor");
   put("contactTitle", "text", sen.name || "Contact");
   put("sMac", "text", sen.mac || "—");
-  put("sState", "text", hasSensor ? cap(sen.state) : "Waiting for report");
+  put("sState", "text", hasSensor ? cap(sen.state) + (sen.connected ? "" : " (last known)") : "Waiting for report");
   put("sState", "class", "val " + (hasSensor ? (senOpen ? "warn" : "ok") : ""));
   put("sBatt", "text", sen.battery != null ? sen.battery + "%" : "—");
   put("sBatt", "class", "val " + (sen.battery != null && sen.battery < 20 ? "bad" : ""));
