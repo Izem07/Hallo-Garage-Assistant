@@ -1936,10 +1936,12 @@ function render(d) {
 
   // Sensor
   // Last known state: a live report, the one saved before a restart, or your correction.
+  // No sensor report yet: show what Halo thinks the door is doing, marked as Halo's estimate.
   const hasSensor = sen.state === "open" || sen.state === "closed";
-  const senOpen = sen.state === "open";
-  put("tileSensor", "class", "tile " + (senOpen ? "orange" : "green") + (hasSensor ? " on" : ""));
-  put("sensorSub", "text", hasSensor ? `${cap(sen.state)}${sen.battery != null ? " · " + sen.battery + "%" : ""}` : "No data");
+  const senOpen = hasSensor ? sen.state === "open" : st !== "CLOSED";
+  put("tileSensor", "class", "tile " + (senOpen ? "orange" : "green") + " on");
+  put("sensorSub", "text", hasSensor ? `${cap(sen.state)}${sen.battery != null ? " · " + sen.battery + "%" : ""}`
+    : `${cap(st.toLowerCase())} · Halo estimate`);
   put("sName", "text", sen.name || "Door Sensor");
   put("contactTitle", "text", sen.name || "Contact");
   put("sMac", "text", sen.mac || "—");
