@@ -595,6 +595,26 @@ You can switch "When Opened" and "When Closed" off and keep only the left-open r
 
 ---
 
+### Severity and critical alerts
+Every alert has a severity:
+
+| Severity | Alerts | On iPhone |
+| :--- | :--- | :--- |
+| **Info** | Door opened, closed, closed automatically, automations, test | Normal notification |
+| **Warning** | Left open, closing soon | Time-sensitive: breaks through Focus (ntfy priority 4) |
+| **Critical** | Did not close, auto-close failed | Title starts with "Critical:". Through the Home Assistant app: a real critical alert that sounds even on silent (ntfy priority 5) |
+
+iPhone doesn't let any app colour notification text, so severity shows in the wording and in how the alert arrives.
+
+**Real critical alerts need the Home Assistant app**: Apple only allows approved apps to sound through silent mode, and ntfy and web notifications aren't among them. With Home Assistant running (see [Home Assistant](#home-assistant)) and its app on your iPhone:
+
+1. In the Home Assistant app, allow notifications and **Critical Alerts** (iPhone Settings > Home Assistant > Notifications).
+2. In Home Assistant: your profile > **Security** > **Long-lived access tokens** > **Create**. Copy it.
+3. Find your phone's notify service: Developer Tools > Actions, search for `notify.mobile_app_`. Use the part after `notify.`, e.g. `mobile_app_izems_iphone`.
+4. In Halo: **Settings > Alerts & Auto-Close > Critical Alerts > Home Assistant App**. Enter `http://127.0.0.1:8123`, the notify service and the token, then **Save & Send Test Critical Alert**.
+
+Halo then sends every alert to the Home Assistant app too, at the right level, next to ntfy and Halo notifications. Turn ntfy off in Door Alerts if you only want the Home Assistant app. The token is stored in `remote_config.json` on the Pi and never shown again in the app.
+
 ## Halo Notifications (with the Halo icon)
 
 ntfy alerts always show the **ntfy** icon on iPhone, because iOS doesn't let an app change it. (On Android, ntfy alerts do show the Halo icon.) For alerts that come from **Halo itself**, with the Halo icon and "Halo" as the sender, turn on Halo notifications. Both run side by side: every door alert goes to ntfy **and** to every device with Halo notifications on. You can turn ntfy off in **Device > Door Alerts > Send to ntfy** if you only want Halo's own alerts.

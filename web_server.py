@@ -1302,7 +1302,7 @@ def _auto_close_worker():
             send_notification("Garage Door Closing Soon",
                               f"The garage door will close automatically in {secs} seconds. "
                               "Select Keep Open to leave it open.",
-                              priority="high", keep_open_action=True)
+                              severity="warning", keep_open_action=True)
             notify_change()
         if now < AC["deadline"]:
             continue
@@ -1337,7 +1337,7 @@ def _send_auto_close():
         add_log("Auto-Close", f"Couldn't send close: {e}", False)
         send_notification("Auto-Close Failed",
                           f"Halo could not send the close command. Reason: {e}. The garage door is still open.",
-                          close_action=True)
+                          close_action=True, severity="critical")
         return
     _verify_auto_close()
 
@@ -1355,7 +1355,7 @@ def _verify_auto_close():
                           "Halo sent an automatic close command, but the garage door is still open. "
                           "Check the doorway for an obstruction. Auto-close will not try again until the door "
                           "is next opened.",
-                          priority="urgent")
+                          severity="critical")
 
 
 # ── Actions shared by HTTP and MQTT ────────────────────────────────────────────
@@ -1682,6 +1682,7 @@ def notify_public() -> dict:
     n["status"] = dict(NOTIFY_STATUS)
     n["push"] = push_public()
     n["ntfy"] = n.get("ntfy", True)
+    n["home_assistant"] = ha_notify_public()
     n["buttons"] = dict(RELAY_INFO)
     return n
 
@@ -2148,11 +2149,65 @@ def _send_push_one(sub: dict, payload: dict, urgency: str):
     return err
 
 
-def send_notification(title: str, message: str, priority: str = "default",
-                      tags: str = None, close_action: bool = False, force: bool = False,
-                      keep_open_action: bool = False, wait: bool = False):
-    """Push an alert to ntfy.
+# ── Home Assistant app alerts ──────────────────────────────────────────────────
+# The Home Assistant iPhone app is allowed to show true critical alerts (they sound even
+# on silent and in Focus). Halo sends through Home Assistant's notify service.
+HA_NOTIFY = {"url": None, "token": None, "service": None}
+HA_LEVEL = {"info": "active", "warning": "time-sensitive", "critical": "critical"}
 
+
+def send_ha_notification(ha: dict, title: str, message: str, severity: str):
+    """One alert through Home Assistant's notify.<service>. Returns None or an error text."""
+    push = {"interruption-level": HA_LEVEL.get(severity, "active")}
+    if severity == "critical":
+        push["sound"] = {"name": "default", "critical": 1, "volume": 1.0}
+    body = json.dumps({"title": title, "message": message, "data": {"push": push, "tag": "halo-door"}}).encode()
+    url = f"{ha['url'].rstrip('/')}/api/services/notify/{ha['service']}"
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Authorization": f"Bearer {ha['token']}", "Content-Type": "application/json", "User-Agent": "Halo/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return None if r.status < 300 else f"Home Assistant answered HTTP {r.status}"
+    except urllib.error.HTTPError as e:
+        return {401: "Home Assistant refused the token", 400: f"Home Assistant has no notify.{ha['service']}"}.get(
+            e.code, f"Home Assistant answered HTTP {e.code}")
+    except Exception as e:
+        return f"Couldn't reach Home Assistant: {getattr(e, 'reason', e)}"
+
+
+def configure_ha_notify(**c) -> dict:
+    """Set where the Home Assistant app alerts go. An empty url turns them off."""
+    if "url" in c:
+        u = str(c["url"] or "").strip().rstrip("/")
+        if u and not u.startswith(("http://", "https://")):
+            raise ValueError("Home Assistant address must start with http:// or https://")
+        HA_NOTIFY["url"] = u or None
+    if c.get("service") is not None:
+        svc = str(c["service"]).strip().removeprefix("notify.")
+        if svc and not re.fullmatch(r"[a-z0-9_]{1,80}", svc):
+            raise ValueError("Notify service looks like mobile_app_izems_iphone")
+        HA_NOTIFY["service"] = svc or None
+    if c.get("token"):
+        HA_NOTIFY["token"] = str(c["token"]).strip()
+    if CTX["remote_mgr"]:
+        CTX["remote_mgr"].update(ha_notify=dict(HA_NOTIFY))
+    return ha_notify_public()
+
+
+def ha_notify_public() -> dict:
+    return {"url": HA_NOTIFY["url"], "service": HA_NOTIFY["service"], "token_set": bool(HA_NOTIFY["token"]),
+            "ready": bool(HA_NOTIFY["url"] and HA_NOTIFY["token"] and HA_NOTIFY["service"])}
+
+
+NTFY_PRIORITY = {"info": None, "warning": "4", "critical": "5"}     # ntfy on iPhone: 4-5 are time-sensitive
+
+
+def send_notification(title: str, message: str, severity: str = "info", close_action: bool = False,
+                      force: bool = False, keep_open_action: bool = False, wait: bool = False):
+    """Send an alert to every channel: ntfy, Halo notifications (web push) and the Home Assistant app.
+
+    severity: info, warning (time-sensitive: through Focus) or critical (Home Assistant app:
+    a real iPhone critical alert, sounding even on silent).
     wait=False: background thread, retried for about a minute if the internet is
     down, so it never delays the door. wait=True: send once now and return the
     error text (or None), used by "Send Test" so the app shows the real result.
@@ -2164,13 +2219,17 @@ def send_notification(title: str, message: str, priority: str = "default",
     with _push_lock:
         push_subs = list(PUSH["subs"]) if PUSH["vapid"] else []
     use_ntfy = bool(n["topic"]) and n.get("ntfy", True)
-    if not use_ntfy and not push_subs:
-        return "No way to deliver alerts yet: subscribe in ntfy, or turn on Halo notifications on a device"
-    # Plain text only: no Tags (ntfy shows them as emoji), no Markdown, and no
-    # Priority header (ntfy marks high/urgent alerts with icons). ASCII only.
+    ha = dict(HA_NOTIFY) if HA_NOTIFY["url"] and HA_NOTIFY["token"] and HA_NOTIFY["service"] else None
+    if not use_ntfy and not push_subs and not ha:
+        return "No way to deliver alerts yet: subscribe in ntfy, turn on Halo notifications on a device, or connect the Home Assistant app"
+    if severity == "critical" and not title.startswith("Critical"):
+        title = "Critical: " + title
+    # Plain text only: no Tags (ntfy shows them as emoji), no Markdown. ASCII only.
     title = title.encode("ascii", "replace").decode()
     message = message.encode("ascii", "replace").decode()
     headers = {"Title": title, "User-Agent": "Halo/2.0"}
+    if NTFY_PRIORITY.get(severity):
+        headers["Priority"] = NTFY_PRIORITY[severity]
     if n.get("icon_url"):
         headers["Icon"] = n["icon_url"]                 # Halo icon on Android
     if n["app_url"]:
@@ -2187,7 +2246,7 @@ def send_notification(title: str, message: str, priority: str = "default",
     if keep_open_action:
         payload["actions"].append({"action": "keep", "title": "Keep Open",
                                    "url": signed_action_url("", "/api/auto-close/hold")})
-    urgency = "high" if (close_action or keep_open_action) else "normal"
+    urgency = "high" if (close_action or keep_open_action or severity != "info") else "normal"
 
     def send_all():
         """Every channel once. Returns (results, first error or None if anything got through)."""
@@ -2196,6 +2255,8 @@ def send_notification(title: str, message: str, priority: str = "default",
             results["ntfy"] = _deliver(url, data, headers)
         for sub in push_subs:
             results[sub.get("device", "Device")] = _send_push_one(sub, payload, urgency)
+        if ha:
+            results["Home Assistant"] = send_ha_notification(ha, title, message, severity)
         ok = any(v is None for v in results.values())
         return results, (None if ok else next(iter(results.values()), "No channel"))
 
@@ -2300,7 +2361,7 @@ def _door_notifier():
             send_notification("Garage Door Left Open",
                               f"The garage door has been open since {fmt_clock(opened_at)} "
                               f"({_fmt_minutes(now - opened_at)}). Select Close Door to close it.",
-                              priority="high", close_action=True)
+                              severity="warning", close_action=True)
 
 
 # ── Static file cache ──────────────────────────────────────────────────────────
@@ -2434,7 +2495,8 @@ def redact_for_guest(st: dict) -> dict:
         st[k] = "hidden"
     n = st.get("notifications")
     if isinstance(n, dict):
-        st["notifications"] = {k: v for k, v in n.items() if k not in ("topic", "app_url", "server", "icon_url")}
+        st["notifications"] = {k: v for k, v in n.items()
+                               if k not in ("topic", "app_url", "server", "icon_url", "home_assistant")}
     st["duplicates"] = {"others": [], "self_unit": None}
     st.pop("homekit", None)
     st.pop("automations", None)
@@ -2630,6 +2692,7 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/sensor-name": self.handle_sensor_name,
             "/api/notifications": self.handle_notifications,
             "/api/notifications/test": self.handle_notifications_test,
+            "/api/notifications/home-assistant": self.handle_ha_notify,
             "/api/settings": self.handle_settings,
             "/api/logs/clear": self.handle_logs_clear,
             "/api/radio/check": self.handle_radio_check,
@@ -2840,6 +2903,21 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             return self.send_json({"success": False, "error": str(e)}, 400)
         add_log("Notifications", "Door alerts on" if n["enabled"] else "Door alerts off", True)
         self.send_json({"success": True, "notifications": n})
+
+    def handle_ha_notify(self, data: dict):
+        try:
+            r = configure_ha_notify(**{k: v for k, v in data.items() if k in ("url", "token", "service")})
+        except ValueError as e:
+            return self.send_json({"success": False, "error": str(e)}, 400)
+        if data.get("test"):
+            if not r["ready"]:
+                return self.send_json({"success": False, "error": "Fill in the address, token and notify service first"}, 400)
+            err = send_ha_notification(dict(HA_NOTIFY), "Critical: Halo Test Alert",
+                                       "This is how Halo's critical alerts arrive on your iPhone.", "critical")
+            if err:
+                return self.send_json({"success": False, "error": err}, 502)
+        notify_change()
+        self.send_json({"success": True, "home_assistant": r})
 
     def handle_notifications_test(self, data: dict):
         if data.get("app_url"):
@@ -3647,6 +3725,7 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
     saved_n = remote_mgr.config.get("notifications") or {}
     with _notify_lock:
         NOTIFY.update({k: v for k, v in saved_n.items() if k in NOTIFY})
+    HA_NOTIFY.update({k: v for k, v in (remote_mgr.config.get("ha_notify") or {}).items() if k in HA_NOTIFY})
     threading.Thread(target=_door_notifier, daemon=True).start()
     threading.Thread(target=_ntfy_relay_worker, daemon=True, name="ntfy-buttons").start()
     HOMEKIT["enabled"] = bool((remote_mgr.config.get("homekit") or {}).get("enabled"))

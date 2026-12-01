@@ -571,6 +571,12 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     <div class="group-f" id="pushNote">Turn this on on each phone that should get Halo notifications.</div>
     <div class="group-f guest-only">Alerts arrive while the Admin has door alerts turned on.</div>
 
+    <div class="group-h admin-only" id="haAlertSec">Critical Alerts</div>
+    <div class="list admin-only">
+      <button class="row" onclick="openHaSheet()"><span class="lbl">Home Assistant App<small>Real critical alerts on iPhone, even on silent</small></span><span class="val" id="haAlertVal">Not set up</span><svg class="i chev"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="group-f admin-only">Halo marks each alert by severity. Info: door opened or closed. Warning: left open, closing soon (breaks through Focus). Critical: the door didn't close (sounds even on silent, through the Home Assistant app). iPhone doesn't allow coloured notification text, so critical alerts start with "Critical:".</div>
+
     <div class="group-h admin-only" id="notifySec">Door Alerts</div>
     <div class="list admin-only">
       <div class="row"><span class="lbl">Notify Me<small>Garage door only</small></span><label class="switch"><input type="checkbox" id="nEnabled" onchange="setNotify({enabled: this.checked})"></label></div>
@@ -781,6 +787,20 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="group-h" style="margin-top:12px">Counter</div>
   <div class="field"><input id="syncInput" type="number" inputmode="numeric" min="1" placeholder="1200"></div>
   <div class="group-f">If the opener stopped responding, jump the counter forward (e.g. +100). The opener accepts codes within about 256 steps ahead.</div>
+</section>
+
+<section class="sheet" id="sheet-ha">
+  <div class="grab"></div>
+  <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Critical Alerts</b><button onclick="saveHa(false)" style="font-weight:600">Save</button></div>
+  <div class="field-l">Home Assistant Address</div>
+  <div class="field"><input id="haUrl" type="url" placeholder="http://127.0.0.1:8123" autocomplete="off" style="font-family:var(--font)"></div>
+  <div class="field-l">Notify Service</div>
+  <div class="field"><input id="haService" type="text" placeholder="mobile_app_your_iphone" autocomplete="off" autocapitalize="none"></div>
+  <div class="field-l">Long-Lived Access Token</div>
+  <div class="field"><input id="haToken" type="password" placeholder="Leave empty to keep the saved one" autocomplete="off"></div>
+  <div class="group-f">In Home Assistant: your profile &gt; Security &gt; Long-lived access tokens &gt; Create. The notify service is your phone's, listed under Developer Tools &gt; Actions as notify.mobile_app_... (type it without "notify."). In the Home Assistant app on your iPhone, allow notifications and critical alerts.</div>
+  <button class="btn" style="margin-top:12px" onclick="saveHa(true)">Save &amp; Send Test Critical Alert</button>
+  <button class="btn red" id="haOffBtn" onclick="haOff()">Turn Off</button>
 </section>
 
 <section class="sheet" id="sheet-rename">
@@ -1218,6 +1238,7 @@ const SETTINGS_INDEX = [
   ["Apple Home", "Smart Home", "i-halo", "blue", "hkSec", "apple home homekit siri pair setup code homebridge"],
   ["Automations", "Smart Home", "i-halo", "blue", "autoSec", "automation schedule rule time close lock alert scene"],
   ["Home Assistant", "Smart Home", "i-halo", "blue", "haSec", "home assistant mqtt discovery integration"],
+  ["Critical Alerts", "Alerts & Auto-Close", "i-bell", "orange", "haAlertSec", "critical alert home assistant app silent severity urgent"],
   ["Sign Out & Admin PIN", "Account", "i-lock", "red", "acctSec", "sign out log out account pin password admin change"],
   ["Guest Access", "Account", "i-lock", "red", "acctSec", "guest pin share family visitor access"],
   ["Integration Token", "Account", "i-lock", "red", "acctSec", "token api esphome homebridge bearer integration key"],
@@ -1345,6 +1366,32 @@ const replaceToken = () => confirmAction("Replace the integration token?",
       openSheet("token"); toast("New token made"); }
     catch (e) { toast(e.message, false); }
   });
+
+// ── Critical alerts through the Home Assistant app ───
+function renderHaAlerts(d) {
+  const ha = (d.notifications || {}).home_assistant;
+  if (!ha) return;
+  put("haAlertVal", "text", ha.ready ? "Connected" : "Not set up");
+}
+function openHaSheet() {
+  const ha = (S && S.notifications && S.notifications.home_assistant) || {};
+  $("haUrl").value = ha.url || "http://127.0.0.1:8123";
+  $("haService").value = ha.service || "";
+  $("haToken").value = "";
+  $("haOffBtn").hidden = !ha.url;
+  openSheet("ha");
+}
+async function saveHa(test) {
+  const body = { url: $("haUrl").value.trim(), service: $("haService").value.trim(), test };
+  if ($("haToken").value.trim()) body.token = $("haToken").value.trim();
+  try { await api("/api/notifications/home-assistant", body); }
+  catch (e) { return toast(e.message, false); }
+  closeAll();
+  toast(test ? "Test critical alert sent: check your iPhone" : "Saved");
+  poll();
+}
+const haOff = () => confirmAction("Turn off Home Assistant alerts?", "Halo stops sending alerts to the Home Assistant app.", "Turn Off",
+  () => act(() => api("/api/notifications/home-assistant", { url: "" }), "Home Assistant alerts off"));
 
 // ── Smart Home: away access, Apple Home, automations ─
 const TRIG_TXT = { time: r => `At ${r.at}`, door_opened: () => "When the door opens", door_closed: () => "When the door closes",
@@ -1936,12 +1983,12 @@ function render(d) {
 
   // Sensor
   // Last known state: a live report, the one saved before a restart, or your correction.
-  // No sensor report yet: show what Halo thinks the door is doing, marked as Halo's estimate.
+  // No sensor report yet: show what Halo thinks the door is doing.
   const hasSensor = sen.state === "open" || sen.state === "closed";
   const senOpen = hasSensor ? sen.state === "open" : st !== "CLOSED";
   put("tileSensor", "class", "tile " + (senOpen ? "orange" : "green") + " on");
   put("sensorSub", "text", hasSensor ? `${cap(sen.state)}${sen.battery != null ? " · " + sen.battery + "%" : ""}`
-    : `${cap(st.toLowerCase())} · Halo estimate`);
+    : cap(st.toLowerCase()));
   put("sName", "text", sen.name || "Door Sensor");
   put("contactTitle", "text", sen.name || "Contact");
   put("sMac", "text", sen.mac || "—");
@@ -2061,6 +2108,7 @@ function render(d) {
 
   renderHub(d);
   renderSmart(d);
+  renderHaAlerts(d);
 
   // Door alerts
   const n = d.notifications || {};
