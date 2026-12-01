@@ -490,38 +490,10 @@ What you get in Apple Home:
 
 ## Smart Home (Settings > Smart Home)
 
-### Away from home, without Tailscale
-On mobile data the Halo app keeps working through **ntfy**, the same free service Halo uses for alerts: the **door, light, remote lock and Keep Open**. Settings need home Wi-Fi.
+### Who can reach Halo
+**Only your home network and Tailscale.** Halo refuses everything else before it even shows the sign-in page: the open internet, and public tunnels such as Tailscale Funnel or Cloudflare Tunnel (Halo spots them by the headers they add). Away from home, turn Tailscale on and open Halo as usual. Don't forward a router port to the Pi or put Halo behind a public tunnel: it won't answer there.
 
-* **Set up a phone once:** open the Halo Home Screen app at home, from Halo's **https** address (see [Halo Notifications](#halo-notifications-with-the-halo-icon)), and sign in. The phone saves its keys and a copy of the app. Settings > Smart Home shows **This Device: Ready**.
-* **Away:** open Halo as usual. If it can't reach the Pi, it switches to **Away** (shown top right) within a few seconds, and back to the direct connection when you're home.
-* **How it stays safe:** your phone never connects to the Pi. Each tap is a command signed with that phone's own key, valid for 2 minutes and only once. Halo posts the door state encrypted (AES-256), so ntfy sees nothing readable. Guests can use the door and light but not the remote lock. **Sign Out All Devices** cuts off every phone, away too.
-* It needs the https address because phones only keep an offline copy of a web app, and allow its encryption, on secure sites.
-
-### The whole Halo app from anywhere (Tailscale Funnel)
-Funnel gives the Pi a public https address, so the full app works on any phone or computer with no Tailscale app on it. It works like Home Assistant Cloud: the Pi connects out to Tailscale's relays, and nothing opens on your router. Free, no domain needed.
-
-1. **Tailscale admin console:** DNS > turn on **HTTPS Certificates** (already on if you use Halo notifications). Then Access Controls > allow Funnel for the Pi (the console offers a one-click "Enable Funnel").
-2. **On the Pi:**
-   ```bash
-   sudo tailscale funnel --bg 8080
-   tailscale funnel status          # shows your address: https://<pi-name>.<tailnet>.ts.net
-   ```
-3. Open that address on your phone, sign in with your PIN, and add it to the Home Screen.
-
-To turn it off: `sudo tailscale funnel reset`.
-
-**Security: new devices need your approval.** Anyone on the internet can open the address, but:
-
-* **Signing in through Funnel only sends a request.** Even with the right PIN, a new device waits on a *Waiting for Approval* screen. You get a **Halo Sign-in Request** alert, and the request shows at the top of **Settings > Account**, with the device and its internet address. Tap **Approve** or **Decline** on a device that's already signed in. Requests expire after 10 minutes.
-* **Devices you signed in at home** keep working through Funnel with no request. Sign in at home first and you'll rarely see one.
-* **Guest without a PIN** needs approval through Funnel too, so it can't be used by strangers.
-* **First-time setup** (choosing the Admin PIN) only works at home.
-* **Wrong PINs** pause sign-in for that visitor's own address, so a stranger can't lock you out.
-* Requests through Funnel never count as a program on the Pi, and the Integration Token still works for your own scripts.
-* **Sign Out All Devices** removes every approved device at once.
-
-Halo's web server hasn't had a professional security review, so if you don't need the full app away from home, Tailscale (private) or [away mode through ntfy](#away-from-home-without-tailscale) is safer.
+The ntfy alert buttons still work anywhere, because they never reach the Pi from outside: **Close Door** and **Keep Open** go through ntfy, are signed, expire, and can only close the door or keep it open, never open it.
 
 ### Apple Home, built in
 Halo can talk to Apple Home itself, instead of through Homebridge:
@@ -530,7 +502,7 @@ Halo can talk to Apple Home itself, instead of through Homebridge:
 sudo pip3 install HAP-python --break-system-packages
 ```
 
-Restart Halo, then turn on **Built-in Apple Home** in Settings > Smart Home. In the Home app: **+ > Add Accessory > More Options**, pick **Halo**, and enter the setup code from Halo. You get the garage door and a Garage Light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Halo uses port 51827, so both can run while you switch. **Reset Pairing** forgets the pairing and makes a new code (remove Halo from the Home app first). Away from home, the Home app still needs an Apple TV or HomePod: that's Apple's rule.
+Restart Halo, then turn on **Built-in Apple Home** in Settings > Smart Home. In the Home app: **+ > Add Accessory > More Options**, pick **Halo**, and enter the setup code from Halo. You get the garage door and a Garage Light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Halo uses port 51827, so both can run while you switch. **Reset Pairing** forgets the pairing and makes a new code (remove Halo from the Home app first). Away from home, the Home app needs an Apple TV or HomePod (that's Apple's rule), or use the Halo app with Tailscale.
 
 ### Automations
 **When** (a time of day, the door opens or closes, the car arrives or leaves), **only if** (the door is open or closed, the car is home or away), **do** (close the door, press the light, turn the remote lock on or off, send an alert). Examples: close the door at 23:00 if it's open; turn the remote lock on when the car leaves. Tap an automation to **Run Now** or **Delete**; the switch pauses it.
@@ -561,7 +533,7 @@ sudo docker run -d --name homeassistant --restart=unless-stopped --net=host   -v
 
 Open `http://<pi-ip>:8123`, create your account, then **Settings > Devices & services > Add integration > MQTT**, broker `127.0.0.1`, port `1883`. **Halo Garage** appears within a few seconds.
 
-* **From anywhere without Tailscale:** turn on **Home Assistant Cloud** (Nabu Casa, paid) in Home Assistant's settings. The Home Assistant app then works on mobile data. This puts your garage door on the internet behind your Home Assistant login: turn on two-step login (multi-factor authentication) for your Home Assistant user.
+* **From anywhere without Tailscale** (skip this to keep everything Tailscale-only): turn on **Home Assistant Cloud** (Nabu Casa, paid) in Home Assistant's settings. The Home Assistant app then works on mobile data. This puts your garage door on the internet behind your Home Assistant login: turn on two-step login (multi-factor authentication) for your Home Assistant user.
 * **Apple Home:** Home Assistant's **HomeKit Bridge** integration can share Halo Garage with Apple Home, instead of Homebridge. Use one of the two, not both, or the door shows up twice. Apple Home away from home still needs an Apple TV or HomePod.
 * The Pi 3B+ has 1 GB of memory. Home Assistant needs a few hundred MB, so if memory runs short, drop Homebridge in favour of the HomeKit Bridge.
 

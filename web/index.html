@@ -75,7 +75,6 @@ html,body{height:100%;overflow:hidden}
 .conn.off .dot{background:var(--red)}
 .conn.sim .dot{background:var(--orange)}
 .conn.reconn .dot{background:var(--orange)}
-.conn.remote .dot{background:var(--blue)}
 
 .large{padding:52px 4px 6px}
 .large h1{margin:0;font-size:34px;line-height:41px;font-weight:700;letter-spacing:.37px}
@@ -538,12 +537,6 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
         </button>
       </div>
 
-      <div id="reqWrap" class="admin-only" hidden>
-        <div class="group-h" id="reqSec">Sign-in Requests</div>
-        <div class="list" id="reqList"></div>
-        <div class="group-f">Someone entered a correct PIN from outside your home (a public address such as Tailscale Funnel). Approve only devices you recognise.</div>
-      </div>
-
       <div class="group-h" id="acctSec">Account</div>
       <div class="list">
         <div class="row"><span class="lbl">Signed In As</span><span class="val" id="acctRole">Admin</span></div>
@@ -704,14 +697,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   </main>
 
   <main class="view" id="view-dev-smart" data-title="Smart Home" data-sub="true">
-    <div class="large"><h1>Smart Home</h1><p>Away access, Apple Home and automations</p></div>
-
-    <div class="group-h" id="awaySec">Away From Home</div>
-    <div class="list">
-      <div class="row"><span class="lbl">This Device<small id="awayHint"></small></span><span class="val" id="awayVal">—</span></div>
-      <div class="row"><span class="lbl">Command Link<small>Halo listening on ntfy</small></span><span class="val" id="awayLink">—</span></div>
-    </div>
-    <div class="group-f">Away from home, with no Tailscale, Halo still works through ntfy: the door, light, remote lock and Keep Open. Each device signs its own commands and the status is encrypted. Set up a device by opening Halo once at home from its https address (the Home Screen app).</div>
+    <div class="large"><h1>Smart Home</h1><p>Apple Home, automations and Home Assistant</p></div>
 
     <div class="group-h" id="hkSec">Apple Home</div>
     <div class="list">
@@ -1008,8 +994,6 @@ const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 let S = null;               // last status
 let lightDeadline = 0;      // ms epoch for courtesy light auto-off
 let lastServer = null;      // latest state from the Pi, before local taps are applied
-const REMOTE_KEY = "halo_remote", LAST_KEY = "halo_last_status";
-let remote = null, remoteMode = false, remoteES = null, lastSavedAt = 0;
 let lastDoorTap = 0;
 
 // ── Theme ────────────────────────────────────────────
@@ -1072,10 +1056,9 @@ async function initAuth() {
   let info;
   try { info = await authStatus(); }
   catch (e) {
-    if (!e.old && enterRemote()) return;
     showAuthScreen(null, "Can't Reach Halo", e.old
       ? "Halo on the Pi is older than this app. It restarts itself after an update; if not, restart it."
-      : "Check that this device is on your home Wi-Fi or Tailscale. Trying again...");
+      : "Halo only works on your home Wi-Fi or with Tailscale on. Trying again...");
     authRetryT = setTimeout(initAuth, 3000);
     return;
   }
@@ -1103,7 +1086,6 @@ function enterApp(role) {
   $("authOverlay").classList.add("hidden");
   applyRole(role);
   poll().then(connect);
-  saveRemote(role);
 }
 async function refreshAuthInfo() {
   try { authInfo = await authStatus(); renderAuthInfo(); } catch { /* offline; keep what we have */ }
@@ -1139,7 +1121,7 @@ function drawDots() {
   [...$("padDots").children].forEach((d, i) => d.classList.toggle("on", i < padVal.length));
 }
 function padKey(k) {
-  if (authBusy || !padMode || padMode === "wait") return;
+  if (authBusy || !padMode) return;
   if (k === "del") padVal = padVal.slice(0, -1);
   else if (k === "ok") { if (padVal) padSubmit(); return; }
   else if (padVal.length < (padLegacy() ? 32 : 6)) padVal += k;
@@ -1155,7 +1137,6 @@ function padFail(msg) {
   padVal = ""; setTimeout(drawDots, 250);
 }
 function padCancel() {
-  if (padMode === "wait") { clearTimeout(approvalT); padMode = null; $("padKeys").hidden = $("padDots").hidden = false; return showAuthScreen(authInfo); }
   if (padMode === "confirm") return showPad("setup");
   showAuthScreen(authInfo);
 }
@@ -1174,7 +1155,6 @@ async function padLogin(pin) {
   authBusy = true;
   try {
     const d = await authSend("/api/auth/login", { role: pinRole, pin, device: deviceName() });
-    if (d.pending) return waitForApproval(d);
     authInfo = { ...authInfo, signed_in: true, role: d.role };
     enterApp(d.role);
     refreshAuthInfo();
@@ -1183,37 +1163,6 @@ async function padLogin(pin) {
     if (e.code === "guest_disabled" || e.code === "setup_required") return initAuth();
     if (padMode) padFail(e.message); else toast(e.message, false);
   } finally { authBusy = false; }
-}
-// Signed in from outside home: wait until an Admin approves this device.
-let approvalT;
-function waitForApproval(req) {
-  padMode = "wait";
-  $("authTitle").textContent = "Waiting for Approval";
-  $("authSubtitle").textContent = "Your PIN was right. Because you're signing in from outside home, an Admin has to approve this device: Halo sent them an alert (Settings > Account).";
-  $("padKeys").hidden = $("padDots").hidden = true;
-  $("pinErr").textContent = "";
-  $("padCancel").hidden = false; $("padCancel").textContent = "Cancel";
-  const tick = async () => {
-    if (padMode !== "wait") return;
-    let r, d = {};
-    try {
-      r = await fetch("/api/auth/claim", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: req.request_id, secret: req.secret }), signal: withTimeout(8000) });
-      d = await r.json().catch(() => ({}));
-    } catch { approvalT = setTimeout(tick, 4000); return; }
-    if (r.ok && d.success) {
-      $("padKeys").hidden = $("padDots").hidden = false;
-      authInfo = { ...authInfo, signed_in: true, role: d.role };
-      enterApp(d.role); refreshAuthInfo();
-      return toast("Approved. You're signed in.");
-    }
-    if (d.code === "pending") { approvalT = setTimeout(tick, 3000); return; }
-    $("padKeys").hidden = $("padDots").hidden = false;
-    padMode = null;
-    showAuthScreen(authInfo, d.code === "request_denied" ? "Sign-in Declined" : "Request Expired",
-      d.code === "request_denied" ? "An Admin declined this sign-in." : "Nobody approved it within 10 minutes. Sign in again to send a new request.");
-  };
-  approvalT = setTimeout(tick, 2000);
 }
 async function padSetup(pin) {
   authBusy = true;
@@ -1240,8 +1189,7 @@ addEventListener("keydown", e => {
 });
 async function logout() {
   try { await authSend("/api/auth/logout"); } catch { /* the session ends on this device either way */ }
-  localStorage.removeItem(REMOTE_KEY); localStorage.removeItem(LAST_KEY);
-  if (remoteMode) return location.reload();
+  localStorage.removeItem("halo_remote"); localStorage.removeItem("halo_last_status");   // keys from the old away mode
   initAuth();
 }
 // Halo refused a request because this device isn't signed in (any more).
@@ -1267,7 +1215,6 @@ const SETTINGS_INDEX = [
   ["Uptime & Restarts", "Radio & System", "i-chip", "teal", "systemSec", "uptime restarts connection drops pi"],
   ["Time Zone & 24-Hour Clock", "Date, Time & Appearance", "i-list", "gray", "tzSec", "time zone clock 24 hour dst military"],
   ["Appearance", "Date, Time & Appearance", "i-moon", "gray", "sec-theme", "theme dark light mode"],
-  ["Away From Home", "Smart Home", "i-halo", "blue", "awaySec", "remote away 5g mobile data ntfy tailscale outside"],
   ["Apple Home", "Smart Home", "i-halo", "blue", "hkSec", "apple home homekit siri pair setup code homebridge"],
   ["Automations", "Smart Home", "i-halo", "blue", "autoSec", "automation schedule rule time close lock alert scene"],
   ["Home Assistant", "Smart Home", "i-halo", "blue", "haSec", "home assistant mqtt discovery integration"],
@@ -1406,18 +1353,6 @@ const COND_TXT = { "": "", door_open: "only if the door is open", door_closed: "
                    car_present: "only if the car is home", car_away: "only if the car is away" };
 const ACT_TXT = { close_door: "close the door", light: "press the light", lock_on: "turn the remote lock on",
                   lock_off: "turn the remote lock off", notify: "send an alert" };
-function renderRequests(d) {
-  const reqs = d.auth_requests;
-  if (!reqs) return;
-  $("reqWrap").hidden = !reqs.length;
-  const key = JSON.stringify(reqs.map(r => r.id));
-  if ($("reqList").dataset.key === key) return;
-  $("reqList").dataset.key = key;
-  $("reqList").innerHTML = reqs.map(r => `<div class="row"><span class="lbl">${esc(r.device)} &middot; ${r.role === "guest" ? "Guest" : "Admin"}<small>From ${esc(r.ip)}, ${esc(ago(new Date(r.created * 1000).toISOString()))}</small></span>
-    <button class="btn-text" onclick="decideRequest('${esc(r.id)}', false)" style="color:var(--red)">Decline</button>
-    <button class="btn-text" onclick="decideRequest('${esc(r.id)}', true)" style="font-weight:600">Approve</button></div>`).join("");
-}
-const decideRequest = (id, approve) => act(() => api("/api/auth/approve", { id, approve }), approve ? "Approved" : "Declined");
 function renderSmart(d) {
   if (!d.homekit || !d.automations) return;                    // guests don't get these
   const hk = d.homekit, rules = d.automations;
@@ -1428,11 +1363,6 @@ function renderSmart(d) {
   put("hkNote", "text", !hk.installed
     ? "Built-in Apple Home needs one package on the Pi: sudo pip3 install HAP-python --break-system-packages, then restart Halo."
     : hk.error || "Halo shows up in the Home app as a bridge with the garage door and a light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Away from home, the Home app needs an Apple TV or HomePod.");
-  const saved = !!localStorage.getItem(REMOTE_KEY);
-  put("awayVal", "text", remoteMode ? "In use" : saved ? "Ready" : window.isSecureContext ? "Not set up" : "Needs https");
-  put("awayHint", "text", remoteMode ? "Talking to Halo through ntfy" : saved ? "Works on mobile data" : "Open Halo here from its https address");
-  const link = (d.notifications || {}).buttons || {};
-  put("awayLink", "text", link.connected ? "Connected" : "Not connected");
   const key = JSON.stringify(rules);
   if ($("autoList").dataset.key !== key) {
     $("autoList").dataset.key = key;
@@ -1581,7 +1511,6 @@ addEventListener("keydown", e => e.key === "Escape" && closeAll());
 // the network is down. Fail fast instead of hanging the UI.
 const withTimeout = ms => (window.AbortSignal && AbortSignal.timeout) ? AbortSignal.timeout(ms) : undefined;
 async function api(path, body = {}) {
-  if (remoteMode) return remoteApi(path, body);
   let res;
   try {
     res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -1623,7 +1552,6 @@ function fromServer(d) {
     else if (d.app_build !== APP_BUILD) return location.reload();
   }
   lastServer = d;
-  if (Date.now() - lastSavedAt > 30000) { lastSavedAt = Date.now(); try { localStorage.setItem(LAST_KEY, JSON.stringify(d)); } catch { /* storage full */ } }
   noteServer(d);
   render(overlay(d));
   const dup = d.duplicates || {}, others = dup.others || [];
@@ -1646,8 +1574,7 @@ function act(fn, okMsg, patch) {
   if (paths.length && lastServer) render(overlay(lastServer));          // same frame as the tap
   return Promise.resolve().then(fn).then(r => {
     // The Pi accepted it; its own update arrives within moments (or it was already so).
-    // Locally the Pi's update follows within moments; through ntfy it can take a few seconds.
-    if (!remoteMode) paths.forEach(p => { const x = pending.get(p); if (x) x.until = Math.min(x.until, Date.now() + 1500); });
+    paths.forEach(p => { const x = pending.get(p); if (x) x.until = Math.min(x.until, Date.now() + 1500); });
     if (okMsg) toast(typeof okMsg === "function" ? okMsg(r) : okMsg);
     if (!live) poll();
     return r;
@@ -2131,7 +2058,6 @@ function render(d) {
 
   renderHub(d);
   renderSmart(d);
-  renderRequests(d);
 
   // Door alerts
   const n = d.notifications || {};
@@ -2209,97 +2135,15 @@ setInterval(() => {
 // ── Live connection: SSE with polling fallback ───────
 let live = false, es = null, pollT = null;
 // Connection pill: a one-second reconnect never flashes "Offline". It shows
-// ── Away from home: control through ntfy ──────────────
-// At home the app stores this device's keys (from /api/remote). Away, taps post a
-// command signed with this device's key to the ntfy topic Halo listens on, and Halo
-// posts the door state there encrypted. No Tailscale, no open port on the router.
-const REMOTE_API = { "/api/open": "open", "/api/close": "close", "/api/toggle": "toggle",
-                     "/api/light": "light", "/api/auto-close/hold": "hold" };
-const hexBytes = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
-const bytesHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
-const b64uBytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)), c => c.charCodeAt(0));
-async function saveRemote(role) {
-  if (!window.isSecureContext || !window.crypto || !crypto.subtle) return;   // needs the https address
-  try {
-    const r = await fetch("/api/remote", { cache: "no-store", signal: withTimeout(5000) });
-    if (r.ok) localStorage.setItem(REMOTE_KEY, JSON.stringify({ ...(await r.json()), role }));
-  } catch { /* try again next time */ }
-}
-function enterRemote() {
-  if (remoteMode) return true;
-  let r, last;
-  try { r = JSON.parse(localStorage.getItem(REMOTE_KEY)); last = JSON.parse(localStorage.getItem(LAST_KEY)); } catch { return false; }
-  if (!r || !last || !window.crypto || !crypto.subtle) return false;
-  remote = r; remoteMode = true;
-  disconnect();
-  clearTimeout(authRetryT);
-  $("authOverlay").classList.add("hidden");
-  applyRole(r.role);
-  lastServer = last;
-  render(overlay(last));
-  setConn("remote");
-  remoteListen();
-  remoteSend("refresh").catch(() => {});
-  // Back on home Wi-Fi: switch to the direct connection.
-  setInterval(() => authStatus().then(() => location.reload(), () => {}), 20000);
-  return true;
-}
-async function remoteDecrypt(text) {
-  const raw = b64uBytes(text);
-  const key = await crypto.subtle.importKey("raw", hexBytes(remote.skey), "AES-GCM", false, ["decrypt"]);
-  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, key, raw.slice(12))));
-}
-function remoteApply(snap) {
-  const d = JSON.parse(JSON.stringify(lastServer));
-  Object.assign(d.door, snap.door);
-  d.light = { ...d.light, ...snap.light };
-  d.security = { ...d.security, ...snap.security };
-  d.car = { ...d.car, ...snap.car };
-  d.auto_close = { ...d.auto_close, ...snap.auto_close };
-  lastServer = d;
-  render(overlay(d));
-}
-async function remoteMessage(m) {
-  if (!m || m.event !== "message") return;
-  try { remoteApply(await remoteDecrypt(m.message)); } catch { /* old key or not ours */ }
-}
-function remoteListen() {
-  const base = `${remote.server}/${remote.state_topic}`;
-  fetch(`${base}/json?poll=1&since=12h`).then(r => r.text()).then(t => {   // latest known state first
-    const lines = t.trim().split("\n").filter(Boolean);
-    if (lines.length) remoteMessage(JSON.parse(lines[lines.length - 1]));
-  }).catch(() => {});
-  remoteES = new EventSource(`${base}/sse`);
-  remoteES.onmessage = e => { try { remoteMessage(JSON.parse(e.data)); } catch { /* keepalive */ } };
-}
-async function remoteSend(cmd) {
-  const ts = Math.floor(Date.now() / 1000), nonce = bytesHex(crypto.getRandomValues(new Uint8Array(8)));
-  const key = await crypto.subtle.importKey("raw", hexBytes(remote.rkey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = bytesHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${remote.sid}|${ts}|${nonce}|${cmd}`)));
-  let r;
-  try { r = await fetch(`${remote.server}/${remote.cmd_topic}`, { method: "POST", body: `r ${remote.sid} ${ts} ${nonce} ${cmd} ${sig}`, signal: withTimeout(8000) }); }
-  catch { throw new Error("No internet connection"); }
-  if (!r.ok) throw new Error("ntfy didn't accept the command. Try again.");
-  return { success: true };
-}
-function remoteApi(path, body) {
-  if (path === "/api/lock") return remoteSend(body.locked ? "lock-on" : "lock-off");
-  if (REMOTE_API[path]) return remoteSend(REMOTE_API[path]);
-  return Promise.reject(new Error("Away from home, only the door, light, remote lock and Keep Open work. Connect to home Wi-Fi for the rest."));
-}
-
 // "Reconnecting" after 1.5 s without the live link, and "Offline" only when the
 // Pi hasn't answered at all for 6 s.
 let lastContact = 0, dropAt = 0, drops = 0, restarts = 0, serverStart = null, serverUptime = null, uptimeAt = 0;
 function setConn(mode) {
   put("conn", "class", "conn " + mode);
-  put("connText", "text", { off: "Offline", sim: "Simulation", reconn: "Reconnecting", remote: "Away", "": "Live" }[mode] ?? "Live");
+  put("connText", "text", { off: "Offline", sim: "Simulation", reconn: "Reconnecting", "": "Live" }[mode] ?? "Live");
 }
 function updateConn() {
-  if (remoteMode) return setConn("remote");
   const now = Date.now(), sim = !!(S && S.hardware && S.hardware.is_simulation);
-  // The Pi stopped answering (left home Wi-Fi): carry on through ntfy if this device is set up for it.
-  if (currentRole !== null && lastContact && now - lastContact > 8000 && enterRemote()) return;
   if (live || now - dropAt < 1500) setConn(sim ? "sim" : "");
   else if (now - lastContact < 6000) setConn("reconn");
   else setConn("off");
@@ -2326,7 +2170,7 @@ function tickSystem() {
   updateConn();
 }
 async function poll() {
-  if (currentRole === null || remoteMode) return;
+  if (currentRole === null) return;
   try {
     const r = await fetch("/api/status", { cache: "no-store", signal: withTimeout(3000) });
     if (r.status === 401) return needSignIn();
@@ -2335,7 +2179,7 @@ async function poll() {
   catch { updateConn(); }
 }
 function connect() {
-  if (es || document.hidden || currentRole === null || remoteMode) return;
+  if (es || document.hidden || currentRole === null) return;
   if (!window.EventSource) { poll(); pollT = setInterval(poll, 3000); return; }
   es = new EventSource("/api/events");
   es.onmessage = e => { live = true; clearInterval(pollT); pollT = null; fromServer(JSON.parse(e.data)); };

@@ -6,8 +6,6 @@ Stored in halo_auth.json (owner-only file, never committed):
   sessions           SHA-256 of each session token -> role, device, created, last seen
   integration_token  for other programs/devices (ESPHome, a remote Homebridge)
   action_key         signs the Close Door / Keep Open links in alerts
-  status_key         encrypts the door status Halo posts to ntfy for remote use
-  sessions[*].rkey   per-device key that signs remote commands sent through ntfy
 """
 import hashlib
 import hmac
@@ -25,8 +23,6 @@ FAILS_BEFORE_LOCK = 5
 LOCK_BASE_SEC = 30
 LOCK_MAX_SEC = 15 * 60
 ACTION_LINK_SEC = 6 * 3600          # alert buttons work for 6 hours
-REQUEST_SEC = 600                   # a sign-in request from outside waits 10 minutes for approval
-MAX_REQUESTS = 20
 
 
 class AuthError(Exception):
@@ -73,7 +69,6 @@ class AuthStore:
         self.lock = threading.RLock()
         self.data = {}
         self.fails = {}          # client -> {"count", "locks", "until"}
-        self.requests = {}       # sign-ins from outside (a public tunnel) waiting for an Admin: id -> request
         self.load()
 
     # ── storage ──────────────────────────────────────────────────────────────
@@ -91,9 +86,6 @@ class AuthStore:
                 if not self.data.get(key):
                     self.data[key] = secrets.token_urlsafe(32)
                     changed = True
-            if not self.data.get("status_key"):
-                self.data["status_key"] = secrets.token_hex(32)
-                changed = True
             if not isinstance(self.data.get("sessions"), dict):
                 self.data["sessions"] = {}
                 changed = True
@@ -162,7 +154,7 @@ class AuthStore:
         now = int(time.time())
         sessions = self.data["sessions"]
         sessions[_token_id(token)] = {"role": role, "device": (device or "Device")[:40],
-                                      "created": now, "last": now, "rkey": secrets.token_hex(32)}
+                                      "created": now, "last": now}
         if len(sessions) > MAX_SESSIONS:         # drop the least recently used
             for k, _ in sorted(sessions.items(), key=lambda kv: kv[1].get("last", 0))[:len(sessions) - MAX_SESSIONS]:
                 sessions.pop(k, None)
@@ -199,32 +191,7 @@ class AuthStore:
         with self.lock:
             self.data["sessions"] = {k: v for k, v in self.data["sessions"].items()
                                      if k == keep or (role and v.get("role") != role)}
-            self.data["status_key"] = secrets.token_hex(32)     # signed-out phones can't read status either
             self._save()
-
-    # ── remote use through ntfy ──────────────────────────────────────────────
-    def remote_keys(self, token: str):
-        """(session id, this device's command key, status key) for a signed-in session, or None."""
-        sid = _token_id(token or "")
-        with self.lock:
-            s = self.data["sessions"].get(sid)
-            if not s:
-                return None
-            if not s.get("rkey"):                       # session from before remote use
-                s["rkey"] = secrets.token_hex(32)
-                self._save()
-            return sid, s["rkey"], self.data["status_key"]
-
-    def remote_keys_status(self) -> str:
-        return self.data["status_key"]
-
-    def remote_session(self, sid: str):
-        """The session a remote command claims to come from (a copy), or None if it's gone."""
-        with self.lock:
-            s = self.data["sessions"].get(str(sid))
-            if not s or time.time() - s.get("last", 0) > SESSION_DAYS * 86400:
-                return None
-            return dict(s)
 
     # ── actions ──────────────────────────────────────────────────────────────
     def setup(self, pin, device: str) -> str:
@@ -239,12 +206,6 @@ class AuthStore:
             return self._new_session("admin", device)
 
     def login(self, role: str, pin, client: str, device: str) -> str:
-        self.verify_login(role, pin, client)
-        with self.lock:
-            return self._new_session(role, device)
-
-    def verify_login(self, role: str, pin, client: str):
-        """Check a sign-in (PIN, lockout) without starting a session. Raises AuthError."""
         if role not in ("admin", "guest"):
             raise AuthError("Choose Admin or Guest", "bad_role")
         self._check_locked(client)
@@ -254,59 +215,16 @@ class AuthStore:
         if role == "guest" and not rec:
             raise AuthError("Guest access is turned off", "guest_disabled", 403)
         if role == "guest" and rec.get("open"):
-            return
+            with self.lock:
+                return self._new_session("guest", device)
         if not isinstance(pin, str) or not _pin_matches(pin.strip(), rec):
             self._fail(client)
             left = self.locked_for(client)
             msg = (f"Too many wrong PINs. Try again in {left} s." if left else "Incorrect PIN. Please try again.")
             raise AuthError(msg, "locked" if left else "wrong_pin", 429 if left else 401, left or None)
         self.fails.pop(client, None)
-
-    # ── sign-in requests from outside, approved by an Admin ──────────────────
-    def _prune_requests(self):
-        now = time.time()
-        for rid in [k for k, r in self.requests.items() if now - r["created"] > REQUEST_SEC]:
-            self.requests.pop(rid, None)
-
-    def request_access(self, role: str, device: str, ip: str):
-        """After a correct PIN from outside: (request id, secret for the waiting device)."""
         with self.lock:
-            self._prune_requests()
-            if sum(1 for r in self.requests.values() if r["state"] == "pending") >= MAX_REQUESTS:
-                raise AuthError("Too many sign-in requests are waiting. Try again later.", "busy", 429)
-            rid, secret = secrets.token_hex(4), secrets.token_urlsafe(24)
-            self.requests[rid] = {"role": role, "device": (device or "Device")[:40], "ip": str(ip)[:45],
-                                  "created": time.time(), "secret": _token_id(secret), "state": "pending"}
-            return rid, secret
-
-    def requests_public(self) -> list:
-        with self.lock:
-            self._prune_requests()
-            return [{"id": k, "role": r["role"], "device": r["device"], "ip": r["ip"], "created": r["created"]}
-                    for k, r in self.requests.items() if r["state"] == "pending"]
-
-    def decide_request(self, rid: str, approve: bool):
-        with self.lock:
-            self._prune_requests()
-            r = self.requests.get(str(rid))
-            if not r or r["state"] != "pending":
-                raise AuthError("That request has expired", "no_request", 404)
-            r["state"] = "approved" if approve else "denied"
-            return dict(r)
-
-    def claim_request(self, rid: str, secret: str) -> str:
-        """The waiting device asks again: a session token once approved. Raises AuthError otherwise."""
-        with self.lock:
-            self._prune_requests()
-            r = self.requests.get(str(rid))
-            if not r or not hmac.compare_digest(_token_id(str(secret or "")), r["secret"]):
-                raise AuthError("This sign-in request expired. Sign in again.", "request_expired", 410)
-            if r["state"] == "pending":
-                raise AuthError("Waiting for approval", "pending", 202)
-            self.requests.pop(str(rid), None)
-            if r["state"] == "denied":
-                raise AuthError("Sign-in was declined", "request_denied", 403)
-            return self._new_session(r["role"], r["device"])
+            return self._new_session(role, device)
 
     def change_admin_pin(self, current, new, keep_token: str, client: str):
         self._check_locked(client)

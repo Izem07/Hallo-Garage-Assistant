@@ -18,9 +18,8 @@ import gzip
 import json
 import time
 import socket
-import base64
 import hashlib
-import hmac
+import ipaddress
 import secrets
 import ssl
 from datetime import datetime, timezone
@@ -1803,56 +1802,9 @@ def relay_body(cmd: str) -> str:
     return f"{cmd} {q['exp']} {nonce} {q['sig']}"
 
 
-REMOTE_CMDS = {"open", "close", "toggle", "light", "lock-on", "lock-off", "hold", "refresh"}
-REMOTE_GUEST = {"open", "close", "toggle", "light", "hold", "refresh"}
-REMOTE_WINDOW = 120                                   # seconds a remote command stays valid
-_remote_nonces = deque(maxlen=1000)
-_remote_refresh = threading.Event()
-
-
-def run_remote_command(parts: list) -> str:
-    """'r <session id> <unix time> <nonce> <command> <signature>' from the Halo app away from home."""
-    if len(parts) != 6:
-        return "ignored: not a Halo command"
-    _, sid, ts, nonce, cmd, sig = parts
-    sess = get_auth().remote_session(sid)
-    if not sess or cmd not in REMOTE_CMDS:
-        return "ignored: unknown device or command"
-    try:
-        fresh = abs(time.time() - int(ts)) <= REMOTE_WINDOW
-    except ValueError:
-        fresh = False
-    good = hmac.new(bytes.fromhex(sess["rkey"]), f"{sid}|{ts}|{nonce}|{cmd}".encode(), hashlib.sha256).hexdigest()
-    if not fresh or not hmac.compare_digest(good, sig) or nonce in _remote_nonces:
-        return "ignored: bad, old or repeated signature"
-    _remote_nonces.append(nonce)
-    if sess["role"] == "guest" and cmd not in REMOTE_GUEST:
-        return "ignored: admin only"
-    who = f"Remote ({sess.get('device', 'device')})"[:24]
-    try:
-        if cmd in ("open", "close", "toggle"):
-            command_door(cmd, source=who)
-        elif cmd == "light":
-            command_light("toggle", source=who)
-        elif cmd in ("lock-on", "lock-off"):
-            set_lock(cmd == "lock-on")
-            notify_change()
-        elif cmd == "hold":
-            hold_auto_close()
-    except LockedError:
-        add_log("Door", "Blocked: remote lock is on", success=False)
-        return "blocked: remote lock"
-    _remote_refresh.set()                             # send the new state right away
-    with _change:
-        _change.notify_all()
-    return f"remote {cmd}"
-
-
 def run_relay_command(text: str) -> str:
     """Check and run one command from the ntfy topic. Returns what happened (for the log and tests)."""
     parts = str(text or "").split()
-    if parts[:1] == ["r"]:
-        return run_remote_command(parts)
     if len(parts) != 4 or parts[0] not in RELAY_CMDS:
         return "ignored: not a Halo command"
     cmd, exp, nonce, sig = parts
@@ -1879,7 +1831,7 @@ def _ntfy_relay_worker():
     while True:
         with _notify_lock:
             n = dict(NOTIFY)
-        if not n["topic"]:
+        if not (n["topic"] and n.get("ntfy", True)):
             RELAY_INFO.update(connected=False)
             time.sleep(2)
             continue
@@ -1915,80 +1867,6 @@ def _ntfy_relay_worker():
         RELAY_INFO.update(connected=False)
         time.sleep(wait)
         wait = min(wait * 2, 60)
-
-
-def remote_snapshot() -> dict:
-    """The part of the status the app needs away from home."""
-    with state_lock:
-        d = door_info
-        return {"door": {"state": d["state"], "percent": d["percent"]}, "light": {"on": d["light_on"]},
-                "security": {"remote_lock": d["locked"]}, "car": {"state": d["car"]["state"]},
-                "auto_close": {"deadline": AC["deadline"], "held": AC["held"]}, "t": time.time()}
-
-
-def encrypt_status(snap: dict, key_hex: str) -> str:
-    """AES-256-GCM, base64url(nonce + ciphertext): ntfy and anyone reading the topic see nothing useful."""
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    nonce = secrets.token_bytes(12)
-    ct = AESGCM(bytes.fromhex(key_hex)).encrypt(nonce, json.dumps(snap, separators=(",", ":")).encode(), None)
-    return base64.urlsafe_b64encode(nonce + ct).decode().rstrip("=")
-
-
-def _remote_state_publisher():
-    """Post the encrypted door state to <topic>-state when it changes (and on request), once remote is set up."""
-    last_key, last_version = None, None
-    while True:
-        with _change:
-            _change.wait_for(lambda: _version != last_version or _remote_refresh.is_set(), timeout=60)
-            last_version = _version
-        forced = _remote_refresh.is_set()
-        _remote_refresh.clear()
-        with _notify_lock:
-            n = dict(NOTIFY)
-        if not (n["topic"] and REMOTE["enabled"]):
-            continue
-        snap = remote_snapshot()
-        key = (snap["door"]["state"], snap["light"]["on"], snap["security"]["remote_lock"], snap["car"]["state"],
-               snap["auto_close"]["deadline"], snap["auto_close"]["held"])
-        if key == last_key and not forced:
-            continue
-        try:
-            body = encrypt_status(snap, get_auth().remote_keys_status())
-            status, err = _post_bytes(f"{n['server'].rstrip('/')}/{n['topic']}-state", body.encode(),
-                                      {"User-Agent": "Halo/2.0", "X-Title": "Halo state"})
-            if err:
-                logger.debug(f"[remote] state post failed: {err}")
-            else:
-                last_key = key
-        except Exception as e:
-            logger.debug(f"[remote] state post failed: {e}")
-
-
-REMOTE = {"enabled": False}
-
-
-def remote_setup(token: str) -> dict:
-    """What a signed-in phone stores to keep working away from home (needs a ntfy topic)."""
-    keys = get_auth().remote_keys(token)
-    if not keys:
-        return None
-    with _notify_lock:
-        if not NOTIFY["topic"]:
-            NOTIFY["topic"] = "halo-" + secrets.token_hex(8)
-        saved, n = dict(NOTIFY), dict(NOTIFY)
-    if not REMOTE["enabled"]:
-        REMOTE["enabled"] = True
-        if CTX["remote_mgr"]:
-            CTX["remote_mgr"].update(remote={"enabled": True})
-    if CTX["remote_mgr"]:
-        CTX["remote_mgr"].update(notifications=saved)
-    _remote_refresh.set()
-    with _change:
-        _change.notify_all()
-    sid, rkey, skey = keys
-    base = n["server"].rstrip("/")
-    return {"server": base, "cmd_topic": f"{n['topic']}-cmd", "state_topic": f"{n['topic']}-state",
-            "sid": sid, "rkey": rkey, "skey": skey}
 
 
 # ── Automations ────────────────────────────────────────────────────────────────
@@ -2489,13 +2367,30 @@ def get_auth() -> AuthStore:
 
 
 # What a guest may do: watch, open/close, light, keep-open, alerts on their phone
-GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key", "/api/remote"}
+GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key"}
 GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
               "/api/push/subscribe", "/api/push/unsubscribe"}
 ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
-AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/claim"}
+AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
 COOKIE_TLS, COOKIE_PLAIN = "__Host-halo", "halo_session"
 _own_ips = {"ips": set(), "at": 0.0}
+
+
+# Home networks, this Pi, and Tailscale (100.64.0.0/10 and fd7a:115c:a1e0::/48, inside fc00::/7).
+ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "100.64.0.0/10",
+    "::1/128", "fc00::/7", "fe80::/10")]
+
+
+def private_or_tailscale(addr: str) -> bool:
+    """Home network or Tailscale. Everything else is the internet."""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in ALLOWED_NETS if net.version == ip.version)
 
 
 def own_ips() -> set:
@@ -2537,7 +2432,6 @@ def redact_for_guest(st: dict) -> dict:
     st["duplicates"] = {"others": [], "self_unit": None}
     st.pop("homekit", None)
     st.pop("automations", None)
-    st.pop("auth_requests", None)
     return st
 
 
@@ -2603,18 +2497,19 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 return v.strip()
         return None
 
+    def _network_ok(self) -> bool:
+        """Halo answers only the home network and Tailscale. Public tunnels (Tailscale Funnel,
+        Cloudflare Tunnel) and the open internet get nothing, not even the sign-in page."""
+        return private_or_tailscale(self.client_address[0]) and not self._via_tunnel()
+
+    def _refuse_network(self):
+        self.send_json({"success": False, "code": "network_not_allowed",
+                        "error": "Halo only works on your home network or Tailscale."}, 403)
+
     def _via_tunnel(self) -> bool:
         """Came through a proxy or tunnel (Tailscale Funnel/Serve, Cloudflare Tunnel): from outside."""
         return any(k.lower() in ("forwarded", "x-real-ip") or k.lower().startswith(("x-forwarded-", "tailscale-", "cf-"))
                    for k in self.headers.keys())
-
-    def _client_key(self) -> str:
-        """Who to count wrong PINs against: the visitor's own address, even through a tunnel."""
-        if self._via_tunnel():
-            cf = self.headers.get("Cf-Connecting-Ip")
-            xff = [x.strip() for x in (self.headers.get("X-Forwarded-For") or "").split(",") if x.strip()]
-            return (cf or (xff[-1] if xff else None) or self.client_address[0])[:45]   # last entry: added by the proxy
-        return self.client_address[0]
 
     def _from_this_pi(self) -> bool:
         """A program on the Pi (Homebridge, scripts), not a browser or a proxy in front of Halo."""
@@ -2658,6 +2553,8 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         return redact_for_guest(st) if self.role == "guest" else st
 
     def do_GET(self):
+        if not self._network_ok():
+            return self._refuse_network()
         path = urlparse(self.path).path
         if path.startswith("/api/"):
             self._identify()
@@ -2667,11 +2564,6 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 return
         if path == "/api/auth/token":
             return self.handle_auth_token({})
-        if path == "/api/remote":
-            r = remote_setup(self.token) if self.token else None
-            if not r:
-                return self.send_json({"success": False, "error": "Sign in on this device first"}, 403)
-            return self.send_json({"success": True, **r})
         if path == "/api/status":
             return self.send_json(self._status_for_role())
         if path == "/api/events":
@@ -2683,6 +2575,8 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.serve_static(path)
 
     def do_POST(self):
+        if not self._network_ok():
+            return self._refuse_network()
         path = urlparse(self.path).path
         length = int(self.headers.get("Content-Length", 0) or 0)
         data = {}
@@ -2702,8 +2596,6 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/setup": self.handle_auth_setup,
             "/api/auth/login": self.handle_auth_login,
             "/api/auth/logout": self.handle_auth_logout,
-            "/api/auth/claim": self.handle_auth_claim,
-            "/api/auth/approve": self.handle_auth_approve,
             "/api/auth/logout-all": self.handle_auth_logout_all,
             "/api/auth/pin": self.handle_auth_pin,
             "/api/auth/guest": self.handle_auth_guest,
@@ -2816,34 +2708,20 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
 
     def handle_auth_status(self):
         a = get_auth()
-        r = {"success": True, **a.public(self._client_key()), "https": self._tls(),
+        r = {"success": True, **a.public(self.client_address[0]), "https": self._tls(),
              "signed_in": self.role in ("admin", "guest"), "role": self.role}
         if self.role == "admin":
             r.update(a.admin_info())
         self.send_json(r)
 
     def handle_auth_setup(self, data: dict):
-        if self._via_tunnel():
-            raise AuthError("Set up Halo at home first, not through a public address", "setup_from_home", 403)
-        self._setup(data)
-
-    def _setup(self, data: dict):
         token = get_auth().setup(data.get("pin"), self._device(data))
         add_log("Sign-in", "Admin PIN set up", True)
         self.send_json({"success": True, "role": "admin"}, headers=self._cookie(token))
 
     def handle_auth_login(self, data: dict):
-        role, who = str(data.get("role") or "admin"), self._client_key()
+        role, who = str(data.get("role") or "admin"), self.client_address[0]
         try:
-            if self._via_tunnel():
-                # From outside: a correct PIN only asks an Admin to let this device in.
-                get_auth().verify_login(role, data.get("pin"), who)
-                rid, secret = get_auth().request_access(role, self._device(data), who)
-                msg = f"{self._device(data)} wants to sign in as {role.title()} from outside your home ({who})."
-                add_log("Sign-in", msg + " Waiting for approval.", True)
-                send_notification("Halo Sign-in Request", msg + " Approve or decline it in Halo: Settings > Account.", force=True)
-                notify_change()
-                return self.send_json({"success": True, "pending": True, "request_id": rid, "secret": secret, "role": role})
             token = get_auth().login(role, data.get("pin"), who, self._device(data))
         except AuthError as e:
             if e.code in ("wrong_pin", "locked"):
@@ -2851,18 +2729,6 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             raise
         add_log("Sign-in", f"{role.title()} signed in on {self._device(data)}", True)
         self.send_json({"success": True, "role": role}, headers=self._cookie(token))
-
-    def handle_auth_claim(self, data: dict):
-        token = get_auth().claim_request(data.get("request_id"), data.get("secret"))
-        role = get_auth().session_role(token)
-        add_log("Sign-in", f"{str(role).title()} signed in from outside (approved)", True)
-        self.send_json({"success": True, "role": role}, headers=self._cookie(token))
-
-    def handle_auth_approve(self, data: dict):
-        r = get_auth().decide_request(data.get("id"), data.get("approve") is True)
-        add_log("Sign-in", f"{'Approved' if r['state'] == 'approved' else 'Declined'} {r['device']} ({r['role']}) from {r['ip']}", True)
-        notify_change()
-        self.send_json({"success": True, "state": r["state"]})
 
     def handle_auth_logout(self, data: dict):
         get_auth().logout(self.token)
@@ -2875,7 +2741,7 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"success": True}, headers=hdr)
 
     def handle_auth_pin(self, data: dict):
-        get_auth().change_admin_pin(data.get("current"), data.get("new"), self.token, self._client_key())
+        get_auth().change_admin_pin(data.get("current"), data.get("new"), self.token, self.client_address[0])
         add_log("Sign-in", "Admin PIN changed; other Admin devices signed out", True)
         self.send_json({"success": True})
 
@@ -3373,7 +3239,6 @@ def build_status(remote_mgr: RemoteManager, radio: CC1101) -> dict:
         "recent_logs": list(activity_log)[:20],
         "homekit": homekit_public(),
         "automations": list(AUTOMATIONS),
-        "auth_requests": get_auth().requests_public(),
     }
 
 
@@ -3778,8 +3643,6 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
         NOTIFY.update({k: v for k, v in saved_n.items() if k in NOTIFY})
     threading.Thread(target=_door_notifier, daemon=True).start()
     threading.Thread(target=_ntfy_relay_worker, daemon=True, name="ntfy-buttons").start()
-    REMOTE["enabled"] = bool((remote_mgr.config.get("remote") or {}).get("enabled"))
-    threading.Thread(target=_remote_state_publisher, daemon=True, name="remote-state").start()
     HOMEKIT["enabled"] = bool((remote_mgr.config.get("homekit") or {}).get("enabled"))
     if HOMEKIT["enabled"]:
         threading.Thread(target=start_homekit, daemon=True).start()
