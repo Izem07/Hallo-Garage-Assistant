@@ -1143,7 +1143,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     </div>
 
     <div class="auth-footer" id="authFooter">
-      <button class="btn-text" style="font-size:15px" onclick="openFirstGuide(true)">Show Guide</button>
+      <button type="button" onclick="openFirstGuide(true)" style="display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:99px;background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue);font-size:14px;font-weight:600"><svg class="i" style="width:16px;height:16px"><use href="#i-book"/></svg>Show Guide</button>
     </div>
   </div>
 </div>
@@ -1211,7 +1211,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="group-f" id="passkeyNote">Passkeys sign you in as Admin using Face ID, Touch ID or a security key over HTTPS. Your 6-digit PIN remains available as a fallback.</div>
 </section>
 
-<section class="sheet" id="sheet-firstGuide">
+<section class="sheet" id="sheet-firstGuide" style="z-index:10002">
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="dismissFirstGuide()">Skip</button><b>Halo Setup Guide</b><button onclick="dismissFirstGuide()" style="font-weight:600">Done</button></div>
   <div id="fgBody" class="guide-card" style="margin-top:8px"></div>
