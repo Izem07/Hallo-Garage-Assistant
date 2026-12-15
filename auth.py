@@ -34,6 +34,7 @@ PASSKEY_CHALLENGE_TTL = 120         # 2-minute single-use WebAuthn challenges
 
 PBKDF2_ITERATIONS = 200_000
 PIN_DIGITS = 6
+ALLOWED_PIN_LENGTHS = (4, 6)
 MAX_SESSIONS = 50
 SESSION_DAYS = 365
 FAILS_BEFORE_LOCK = 5
@@ -73,9 +74,9 @@ def check_pin_format(pin) -> str:
     if not isinstance(pin, str):
         raise AuthError("Enter a PIN", "bad_pin")
     pin = pin.strip()
-    if len(pin) != PIN_DIGITS or not pin.isdigit():
-        raise AuthError(f"PIN must be {PIN_DIGITS} digits", "bad_pin")
-    if len(set(pin)) == 1 or pin in ("123456", "654321", "012345", "123123"):
+    if len(pin) not in ALLOWED_PIN_LENGTHS or not pin.isdigit():
+        raise AuthError("PIN must be 4 or 6 digits", "bad_pin")
+    if len(set(pin)) == 1 or pin in ("1234", "4321", "0000", "123456", "654321", "012345", "123123"):
         raise AuthError("That PIN is too easy to guess; choose another", "weak_pin")
     return pin
 
@@ -109,6 +110,9 @@ class AuthStore:
                 changed = True
             if not isinstance(self.data.get("passkeys"), list):
                 self.data["passkeys"] = []
+                changed = True
+            if not isinstance(self.data.get("guide_seen"), dict):
+                self.data["guide_seen"] = {"admin": False, "guest": False}
                 changed = True
             if changed:
                 self._save()
@@ -159,9 +163,19 @@ class AuthStore:
                 "guest_open": self.guest_open,
                 "has_passkeys": self.has_passkeys,
                 "passkeys_available": WEBAUTHN_OK,
-                # PINs set before 6-digit PINs: the keypad shows an OK key instead of auto-submitting
-                "pin6": {r: (self.data.get(r) or {}).get("digits") == PIN_DIGITS for r in ("admin", "guest")},
+                "guide_seen_map": dict(self.data.get("guide_seen") or {"admin": False, "guest": False}),
+                "pin_length": {r: (self.data.get(r) or {}).get("digits") for r in ("admin", "guest")},
+                # PINs set before 4/6-digit lengths: the keypad shows an OK key instead of auto-submitting
+                "pin6": {r: (self.data.get(r) or {}).get("digits") in ALLOWED_PIN_LENGTHS for r in ("admin", "guest")},
                 "locked_for": self.locked_for(client) if client else 0}
+
+    def set_guide_seen(self, role: str, seen: bool = True):
+        if role not in ("admin", "guest"):
+            return
+        with self.lock:
+            gs = self.data.setdefault("guide_seen", {"admin": False, "guest": False})
+            gs[role] = bool(seen)
+            self._save()
 
     def admin_info(self) -> dict:
         with self.lock:

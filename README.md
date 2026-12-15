@@ -39,7 +39,7 @@ Check the color of the **Learn** button on your ceiling motor before buying hard
 * **Is the car home?** Two ceiling distance sensors measure what's parked below. A car is tall **and** wide, so a tall person is never mistaken for one. A Wyze motion sensor can give an estimate instead. Either way, you can correct it with a tap.
 * **Auto-close.** Closes the door after it's been left open, but only when the contact sensor confirms it's open, after a warning with **Keep Open**, and not while someone's moving in the garage.
 * **Sensors & bridge.** Pair Wyze sensors and choose what each one does from the app. If the USB bridge drops or is replugged, Halo reconnects it automatically.
-* **Real sign-in &amp; Passkeys.** The Pi checks a 6-digit PIN or native **WebAuthn Passkey** (Face ID, Touch ID, security key) before anyone can use Halo. Admin has full control; an optional Guest PIN allows only the door, the light and live status. PINs are stored as salted hashes, and repeated wrong PINs lock sign-in for a while.
+* **Real sign-in &amp; Passkeys.** The Pi checks a 4-digit or 6-digit PIN (or native **WebAuthn Passkey** — Face ID, Touch ID, security key) before anyone can use Halo. Admin has full control; an optional Guest PIN allows only the door, the light and live status. PINs are stored as salted hashes, and repeated wrong PINs lock sign-in for a while.
 
 ### Passkeys (Face ID / Touch ID) over HTTPS &amp; Reverse Proxy
 Halo supports native WebAuthn Passkeys for Admin sign-in (with your 6-digit PIN always available as a fallback). Because browsers require a secure HTTPS origin for Passkeys:
@@ -587,7 +587,11 @@ The ntfy alert buttons still work anywhere, because they never reach the Pi from
 
 ### Automations &amp; Google Home
 Use the dedicated **Automations** tab in Halo to manage Built-in Apple Home, Google Home setup, and Halo's own rules:
-* **Google Home:** Connect Halo to Home Assistant's MQTT integration (`127.0.0.1:1883`) and link Home Assistant to Google Home, or install the `homebridge-gsh` plugin in Homebridge.
+* **Google Home (Local, No Subscription):**
+  * **Matterbridge (MQTT-to-Matter):** Bridge Halo's local MQTT topics (`halo/garage/door/set`, `halo/garage/light/set`, `halo/garage/door/state`) into Matter and scan the QR code in the Google Home app.
+  * **Home Assistant:** Add Home Assistant's MQTT integration (`127.0.0.1:1883`) — Halo auto-discovers as **Halo Garage** — and link Home Assistant to Google Home.
+  * **Homebridge:** Install `homebridge-gsh` alongside `homebridge-chamberlain-cc1101`.
+* **Interactive Setup Guide &amp; Readiness:** On first sign-in, Halo walks you through your live customizations and a Setup Readiness Checklist (with a **Skip** button and a **Show Setup Guide** replay button on the Sign-In screen and **Guide** tab). Admins can also export or reset customizations in **Device → Date, Time &amp; Appearance**.
 * **Halo Rules:** **When** (a time of day, the door opens or closes, the car arrives or leaves), **only if** (the door is open or closed, the car is home or away), **do** (close the door, press the light, turn the remote lock on or off, send an alert). Examples: close the door at 22:00 if it's open; turn the remote lock on when the car leaves.
 * Automations **never open the door**, and **Close the door** only runs when the contact sensor confirms the door is open.
 

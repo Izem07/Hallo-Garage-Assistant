@@ -2569,7 +2569,7 @@ def get_auth() -> AuthStore:
 
 # What a guest may do: watch, open/close, light, keep-open, alerts on their phone
 GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key"}
-GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
+GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold", "/api/auth/guide-seen",
               "/api/push/subscribe", "/api/push/unsubscribe"}
 ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
 AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout",
@@ -2867,6 +2867,7 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/notifications/test": self.handle_notifications_test,
             "/api/notifications/home-assistant": self.handle_ha_notify,
             "/api/settings": self.handle_settings,
+            "/api/auth/guide-seen": self.handle_auth_guide_seen,
             "/api/logs/clear": self.handle_logs_clear,
             "/api/radio/check": self.handle_radio_check,
             "/api/door/correct": self.handle_door_correct,
@@ -2950,11 +2951,18 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
 
     def handle_auth_status(self):
         a = get_auth()
-        r = {"success": True, **a.public(self.client_address[0]), "https": self._tls(),
-             "signed_in": self.role in ("admin", "guest"), "role": self.role}
+        pub = a.public(self.client_address[0])
+        r = {"success": True, **pub, "https": self._tls(),
+             "signed_in": self.role in ("admin", "guest"), "role": self.role,
+             "guide_seen": bool(pub.get("guide_seen_map", {}).get(self.role, False)) if self.role in ("admin", "guest") else False}
         if self.role == "admin":
             r.update(a.admin_info())
         self.send_json(r)
+
+    def handle_auth_guide_seen(self, data: dict):
+        if self.role in ("admin", "guest"):
+            get_auth().set_guide_seen(self.role, bool(data.get("seen", True)))
+        self.send_json({"success": True})
 
     def handle_auth_setup(self, data: dict):
         token = get_auth().setup(data.get("pin"), self._device(data))
@@ -3240,6 +3248,14 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             if CTX["remote_mgr"]:
                 CTX["remote_mgr"].update(door_color=dc)
             notify_change()
+        if data.get("reset_customizations"):
+            if CTX["remote_mgr"]:
+                CTX["remote_mgr"].update(learn_button_color="purple", frequency_mhz=315.0, door_color="default")
+            if CTX.get("radio") and hasattr(CTX["radio"], "set_frequency"):
+                with radio_lock:
+                    CTX["radio"].set_frequency(315.0)
+            add_log("Halo", "Customizations reset to defaults", True)
+            notify_change()
         self.send_json({"success": True, "timezone": tz_public()})
 
     def handle_push_subscribe(self, data: dict):
@@ -3518,6 +3534,8 @@ def build_status(remote_mgr: RemoteManager, radio: CC1101) -> dict:
         "learn_button_profile": get_learn_button_profile(cfg.get("learn_button_color", "purple")),
         "learn_button_profiles": LEARN_BUTTON_PROFILES,
         "door_color": cfg.get("door_color", "default"),
+        "public_domain": cfg.get("public_domain"),
+        "mqtt_base_topic": (cfg.get("mqtt") or {}).get("base_topic", "halo/garage"),
         "frequency_mhz": cfg.get("frequency_mhz", 315.0),
         "protocol": get_learn_button_profile(cfg.get("learn_button_color", "purple"))["protocol"],
         "fixed_code": fixed,

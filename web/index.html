@@ -822,6 +822,12 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
       </div>
     </div>
     <div class="group-f">Customizes the garage door illustration on the Home screen to match your real door.</div>
+
+    <div class="group-h admin-only">Customization Preset</div>
+    <div class="list admin-only">
+      <button class="row tint" onclick="exportCustomizations()"><span class="lbl">Export Customizations<small>Download Learn color, door color &amp; alert preferences</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
+      <button class="row destructive" onclick="resetCustomizations()"><span class="lbl">Reset Customizations to Defaults</span></button>
+    </div>
   </main>
 
   <!-- AUTOMATIONS TAB -->
@@ -845,9 +851,10 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 
     <div class="group-h">Google Home</div>
     <div class="guide-card">
-      <h3>Connect Halo to Google Home</h3>
-      <p><b>Option A (Home Assistant — Recommended):</b> Add Home Assistant's MQTT integration pointed at your Pi's broker (<code>127.0.0.1:1883</code>). Halo auto-discovers as <b>Halo Garage</b>, then link Home Assistant to Google Home (via Nabu Casa or Google Assistant manual integration) to say <i>"Hey Google, close the garage door"</i>.</p>
-      <p><b>Option B (Homebridge):</b> Install the <code>homebridge-gsh</code> (Google Smart Home) plugin in Homebridge alongside <code>homebridge-chamberlain-cc1101</code>.</p>
+      <h3>Connect Halo to Google Home (Local, No Subscription)</h3>
+      <p><b>Option A (Matterbridge / MQTT-to-Matter):</b> Bridge Halo's local MQTT topics (<code><span id="ghBaseTopic">halo/garage</span>/door/set</code>, <code>light/set</code>, <code>door/state</code>) into Matter and scan the QR code in the Google Home app.</p>
+      <p><b>Option B (Home Assistant):</b> Add Home Assistant's MQTT integration (<code>127.0.0.1:1883</code>) — Halo auto-discovers as <b>Halo Garage</b>, then link Home Assistant to Google Home.</p>
+      <p><b>Option C (Homebridge):</b> Install <code>homebridge-gsh</code> alongside <code>homebridge-chamberlain-cc1101</code>.</p>
     </div>
 
     <div class="group-h admin-only">Halo Built-In Rules</div>
@@ -864,6 +871,14 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <!-- GUIDE TAB -->
   <main class="view" id="view-guide" data-title="Guide">
     <div class="large"><h1>Setup Guide</h1><p>Wiring, pairing, sensors &amp; troubleshooting</p></div>
+
+    <div class="list" style="margin-top:10px">
+      <button class="row tint" onclick="openFirstGuide(true)"><span class="lbl">Show Interactive Setup Guide<small>Walkthrough with your live customizations &amp; readiness</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="guide-card" id="readinessCard">
+      <h3>Setup Readiness</h3>
+      <div id="readinessBody" style="font-size:14px;color:var(--label2)">Loading status…</div>
+    </div>
 
     <div class="guide-nav" id="guideNav">
       <button class="guide-chip sel" onclick="showGuideSec('g-compat', this)">Compatibility</button>
@@ -1068,6 +1083,9 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 
     <!-- PIN keypad: first-start setup and sign-in -->
     <div id="authPad" class="pad" hidden>
+      <div class="seg" id="padLenSeg" style="max-width:220px;margin:0 auto 12px" hidden>
+        <button data-v="4">4 digits</button><button data-v="6" class="sel">6 digits</button>
+      </div>
       <div class="pad-dots" id="padDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div id="pinErr" class="pin-err" role="alert"></div>
       <div class="pad-keys" id="padKeys">
@@ -1116,6 +1134,9 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     </div>
 
     <div class="auth-footer" id="authFooter">
+      Halo checks your PIN on the Pi. Sessions stay signed in until you sign out.
+      <div><button class="btn-text" style="margin-top:10px;font-size:15px" onclick="openFirstGuide(true)">Show Setup Guide</button></div>
+    </div>
       Your PIN is checked by Halo on the Pi. This device stays signed in until you sign out.
     </div>
   </div>
@@ -1126,8 +1147,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Admin PIN</b><button onclick="submitPin()" style="font-weight:600">Save</button></div>
   <div class="group-h" style="margin-top:12px">Current PIN</div>
   <div class="field"><input id="pinCur" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="current-password"></div>
-  <div class="group-h">New PIN</div>
-  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New PIN"></div>
+  <div class="group-h">New PIN (4 or 6 digits)</div>
+  <div class="field"><input id="pinNew" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="4 or 6 digits"></div>
   <div class="field"><input id="pinNew2" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="Enter it again"></div>
   <div class="group-f">Other devices signed in as Admin are signed out and need the new PIN. This device stays signed in.</div>
 </section>
@@ -1135,8 +1156,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 <section class="sheet" id="sheet-guest">
   <div class="grab"></div>
   <div class="sheet-h"><button onclick="closeAll()">Cancel</button><b>Guest Access</b><button onclick="submitGuest()" style="font-weight:600">Save</button></div>
-  <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN</div>
-  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="New Guest PIN"></div>
+  <div class="group-h" style="margin-top:12px" id="guestPinLbl">Guest PIN (4 or 6 digits)</div>
+  <div class="field"><input id="guestPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" autocomplete="new-password" placeholder="4 or 6 digits"></div>
   <div class="group-f">Guests can open and close the door, use the light, see live status and turn on alerts for their own device. They can't change other settings, pairing or the remote lock. Saving a new PIN signs out everyone using the old one.</div>
   <button class="btn plain" id="guestOpenBtn" style="margin-top:16px" onclick="guestOpen()">Allow Guest Without a PIN</button>
   <button class="btn red" id="guestOffBtn" onclick="guestOff()">Turn Off Guest Access</button>
@@ -1182,6 +1203,16 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="list" id="passkeyList"></div>
   <button class="btn" id="addPasskeyBtn" style="margin-top:14px" onclick="registerPasskey()">Add Passkey for This Device</button>
   <div class="group-f" id="passkeyNote">Passkeys sign you in as Admin using Face ID, Touch ID or a security key over HTTPS. Your 6-digit PIN remains available as a fallback.</div>
+</section>
+
+<section class="sheet" id="sheet-firstGuide">
+  <div class="grab"></div>
+  <div class="sheet-h"><button onclick="dismissFirstGuide()">Skip</button><b>Halo Setup Guide</b><button onclick="dismissFirstGuide()" style="font-weight:600">Done</button></div>
+  <div id="fgBody" class="guide-card" style="margin-top:8px"></div>
+  <div style="display:flex;gap:10px;margin-top:14px">
+    <button class="btn tinted" id="fgPrevBtn" onclick="stepFirstGuide(-1)" style="flex:1">Back</button>
+    <button class="btn" id="fgNextBtn" onclick="stepFirstGuide(1)" style="flex:2">Next</button>
+  </div>
 </section>
 
 <script>
@@ -1302,6 +1333,99 @@ applyDoorColor(localStorage.getItem("halo-door-color") || "default");
 function showGuideSec(id, btn) {
   document.querySelectorAll(".guide-sec").forEach(s => { s.hidden = s.id !== id; });
   document.querySelectorAll("#guideNav .guide-chip").forEach(c => c.classList.toggle("sel", c === btn));
+}
+
+// ── First-Time Guide, Readiness & Preset Export/Reset ──
+let fgStep = 0;
+function _readinessItems(d) {
+  d = d || S || {};
+  const hw = d.hardware || {}, se = d.sensor || {}, mo = d.motion || {}, hk = d.homekit || {};
+  const radioOk = !hw.is_simulation && hw.verified !== false;
+  return [
+    ["RF Radio", hw.is_simulation ? "Simulation (no CC1101)" : radioOk ? "CC1101 Verified" : "Check SPI wiring", radioOk ? "ok" : "warn"],
+    ["Sign-In", authInfo.has_passkeys ? "PIN + Passkey" : "PIN configured", "ok"],
+    ["Door Contact Sensor", se.mac ? (se.connected ? "Connected" : "Paired (waiting)") : "Not assigned yet", se.mac ? "ok" : "warn"],
+    ["Car / Presence", mo.mac ? (mo.connected ? "Connected" : "Paired") : (d.distance && d.distance.enabled ? "Distance sensors" : "Optional"), (mo.mac || (d.distance && d.distance.enabled)) ? "ok" : ""],
+    ["Apple Home", hk.enabled ? (hk.paired ? "Paired" : "Ready to pair") : "Off (optional)", hk.enabled ? "ok" : ""],
+  ];
+}
+function renderReadiness(d) {
+  const el = $("readinessBody");
+  if (!el) return;
+  el.innerHTML = _readinessItems(d).map(([k, v, cls]) =>
+    `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:.5px solid var(--sep)"><span>${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`
+  ).join("");
+  if (d && d.mqtt_base_topic) put("ghBaseTopic", "text", d.mqtt_base_topic);
+}
+function renderFirstGuide() {
+  const d = S || {};
+  const lc = d.learn_button_color || "purple";
+  const dc = localStorage.getItem("halo-door-color") || d.door_color || "default";
+  const dcName = DOOR_COLOR_NAMES[(dc || "").toLowerCase()] || (dc === "default" ? "Default" : dc);
+  const se = d.sensor || {}, mo = d.motion || {}, n = d.notifications || {}, hk = d.homekit || {};
+  const steps = [
+    `<h3>1. Setup Readiness</h3>
+     <p>Welcome${currentRole ? " (" + esc(currentRole) + ")" : ""}! Here is your Halo system status:</p>` +
+     _readinessItems(d).map(([k, v, cls]) => `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:.5px solid var(--sep)"><span>${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`).join(""),
+    `<h3>2. Your Customizations</h3>
+     <p>• <b>Opener Learn Button:</b> ${esc(lc)} (${Number(d.frequency_mhz || 315).toFixed(0)} MHz)</p>
+     <p>• <b>Garage Door Color:</b> ${esc(dcName)}</p>
+     <p>• <b>Contact Sensor:</b> ${esc(se.mac ? (se.name || se.mac) : "Not assigned")}</p>
+     <p>• <b>Car / Motion:</b> ${esc(mo.mac ? (mo.name || mo.mac) : "Not assigned")}</p>
+     <p>• <b>Alerts:</b> ${n.enabled ? "Enabled" : "Off"}${n.ntfy !== false ? " (ntfy)" : ""}</p>`,
+    `<h3>3. Smart Home &amp; Security</h3>
+     <p>• <b>Apple Home:</b> ${hk.enabled ? (hk.paired ? "Paired" : "Enabled — Code: " + esc(hk.code || "—")) : "Turn on in Automations tab (zero extra bridge)"}</p>
+     <p>• <b>Google Home:</b> Use local Matterbridge (<code>${esc(d.mqtt_base_topic || "halo/garage")}/...</code>) or Home Assistant MQTT.</p>` +
+     (d.public_domain ? `<p class="warn"><b>Public Domain Active (${esc(d.public_domain)}):</b> Keep HTTPS, Passkeys/PINs, Remote Lock, and contact-sensor Auto-Close safeguards enabled.</p>` : `<p>You can replay this guide anytime from the <b>Guide</b> tab or Sign-In screen.</p>`)
+  ];
+  fgStep = Math.max(0, Math.min(steps.length - 1, fgStep));
+  $("fgBody").innerHTML = steps[fgStep];
+  $("fgPrevBtn").hidden = fgStep === 0;
+  $("fgNextBtn").textContent = fgStep === steps.length - 1 ? "Finish" : "Next";
+}
+function openFirstGuide(manual) {
+  fgStep = 0;
+  renderFirstGuide();
+  openSheet("firstGuide");
+}
+function stepFirstGuide(delta) {
+  if (fgStep + delta >= 3) return dismissFirstGuide();
+  fgStep = Math.max(0, fgStep + delta);
+  renderFirstGuide();
+}
+function dismissFirstGuide() {
+  if (currentRole) {
+    localStorage.setItem("halo-guide-seen-" + currentRole, "1");
+    if (authInfo) authInfo.guide_seen = true;
+    api("/api/auth/guide-seen", { seen: true }).catch(() => {});
+  }
+  closeAll();
+}
+function exportCustomizations() {
+  const d = S || {};
+  const preset = {
+    learn_button_color: d.learn_button_color || "purple",
+    door_color: localStorage.getItem("halo-door-color") || d.door_color || "default",
+    sensor_mac: (d.sensor && d.sensor.mac) || null,
+    car_sensor_mac: (d.motion && d.motion.mac) || null,
+    auto_close: d.auto_close ? { enabled: d.auto_close.enabled, minutes: d.auto_close.minutes } : {},
+    notifications: d.notifications ? { enabled: d.notifications.enabled, on_open: d.notifications.on_open, on_close: d.notifications.on_close, left_open_minutes: d.notifications.left_open_minutes } : {},
+  };
+  const blob = new Blob([JSON.stringify(preset, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "halo-customizations.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast("Customizations exported");
+}
+function resetCustomizations() {
+  confirmAction("Reset customizations?", "Resets Learn button color to Purple (315 MHz) and door color to Default. Your remote ID and rolling code are kept.", "Reset",
+    () => {
+      localStorage.removeItem("halo-door-color");
+      applyDoorColor("default");
+      return act(() => api("/api/settings", { reset_customizations: true }), "Customizations reset to defaults");
+    });
 }
 
 function setLearnColor(color) {
@@ -1499,7 +1623,12 @@ function enterApp(role) {
   padMode = null; padVal = "";
   $("authOverlay").classList.add("hidden");
   applyRole(role);
-  poll().then(connect);
+  go("home");
+  poll().then(() => {
+    connect();
+    const seenLocal = localStorage.getItem("halo-guide-seen-" + role) === "1";
+    if (!authInfo.guide_seen && !seenLocal) openFirstGuide(false);
+  });
 }
 async function refreshAuthInfo() {
   try { authInfo = await authStatus(); renderAuthInfo(); } catch { /* offline; keep what we have */ }
@@ -1512,17 +1641,30 @@ function selectAuthRole(role) {
 
 // ── PIN keypad ──
 // login: the chosen role's PIN. setup -> confirm: the first Admin PIN, entered twice.
-let padMode = null, padVal = "", padFirst = "";
-const padLegacy = () => padMode === "login" && !(authInfo.pin6 || {})[pinRole];   // PIN set before 6-digit PINs
+let padMode = null, padVal = "", padFirst = "", setupPinLen = 6;
+const padLen = () => padMode === "login" ? ((authInfo.pin_length || {})[pinRole] || null) : setupPinLen;
+const padLegacy = () => padMode === "login" && ![4, 6].includes(padLen());   // PIN set before 4/6-digit lengths
+if ($("padLenSeg")) {
+  $("padLenSeg").onclick = e => {
+    const v = Number(e.target.dataset.v);
+    if (v !== 4 && v !== 6) return;
+    setupPinLen = v;
+    document.querySelectorAll("#padLenSeg button").forEach(b => b.classList.toggle("sel", +b.dataset.v === v));
+    showPad("setup");
+  };
+}
 function showPad(mode, err = "") {
   padMode = mode; padVal = "";
   const who = pinRole === "guest" ? "Guest" : "Admin";
+  const len = padLen();
   $("authTitle").textContent = { login: `${who} PIN`, setup: "Welcome to Halo", confirm: "Confirm Your PIN" }[mode];
   $("authSubtitle").textContent = {
-    login: padLegacy() ? "Enter your PIN, then tap OK." : "Enter your 6-digit PIN.",
-    setup: "Choose a 6-digit Admin PIN. Halo asks for it before anyone can control the garage.",
-    confirm: "Enter the same 6 digits again.",
+    login: padLegacy() ? "Enter your PIN, then tap OK." : `Enter your ${len}-digit PIN.`,
+    setup: `Choose a ${setupPinLen}-digit Admin PIN. Halo asks for it before anyone can control the garage.`,
+    confirm: `Enter the same ${setupPinLen} digits again.`,
   }[mode];
+  if ($("padLenSeg")) $("padLenSeg").hidden = mode !== "setup";
+  $("padDots").innerHTML = "<i></i>".repeat(padLegacy() ? 6 : (len || 6));
   $("authOptions").hidden = true;
   $("authPad").hidden = false;
   $("padOk").classList.toggle("off", !padLegacy());
@@ -1536,12 +1678,13 @@ function drawDots() {
 }
 function padKey(k) {
   if (authBusy || !padMode) return;
+  const maxLen = padLegacy() ? 32 : (padLen() || 6);
   if (k === "del") padVal = padVal.slice(0, -1);
   else if (k === "ok") { if (padVal) padSubmit(); return; }
-  else if (padVal.length < (padLegacy() ? 32 : 6)) padVal += k;
+  else if (padVal.length < maxLen) padVal += k;
   $("pinErr").textContent = "";
   drawDots();
-  if (padVal.length === 6 && !padLegacy()) setTimeout(padSubmit, 120);   // let the last dot show
+  if (!padLegacy() && padVal.length === maxLen) setTimeout(padSubmit, 120);   // let the last dot show
 }
 function padFail(msg) {
   $("pinErr").textContent = msg;
@@ -2524,6 +2667,7 @@ function render(d) {
   renderHub(d);
   renderSmart(d);
   renderHaAlerts(d);
+  renderReadiness(d);
 
   // Channel readiness cards + Door alerts
   const n = d.notifications || {};
