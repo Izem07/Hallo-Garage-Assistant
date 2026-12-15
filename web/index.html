@@ -92,13 +92,45 @@ html,body{height:100%;overflow:hidden}
 .badge.red{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
 
 .garage{display:block;width:100%;max-width:340px;margin:14px auto 6px;height:auto}
-.garage .frame{fill:var(--cell2)}
+.garage .frame{fill:var(--door-frame, var(--cell2));transition:fill .25s}
 .garage .opening{fill:var(--bg)}
-.garage .slat{fill:var(--fill2)}
-.garage .slat-line{stroke:var(--sep);stroke-width:1}
+.garage .slat{fill:var(--door-slat, var(--fill2));transition:fill .25s}
+.garage .slat-line{stroke:var(--door-slat-line, var(--sep));stroke-width:1;transition:stroke .25s}
+.garage .door-handle{fill:var(--door-handle, var(--label3));transition:fill .25s}
 .garage #slats{transition:transform .3s linear}
 .garage #glow{transition:opacity .4s}
 .garage #bulb{transition:fill .3s}
+
+/* Swatches & Learn color dots */
+.swatches{display:flex;flex-wrap:wrap;gap:10px;padding:10px 0 4px}
+.swatch{width:32px;height:32px;border-radius:50%;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(128,128,128,.35);cursor:pointer;position:relative;transition:transform .12s}
+.swatch:active{transform:scale(.92)}
+.swatch.sel{border-color:var(--blue);box-shadow:0 0 0 2px var(--cell),0 0 0 4px var(--blue)}
+.swatch-custom{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:32px;border-radius:99px;background:var(--fill);font-size:13px;font-weight:600;cursor:pointer}
+.swatch-custom input{width:20px;height:20px;border:0;padding:0;background:none;cursor:pointer}
+.learn-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+
+/* Guide & Automations */
+.guide-nav{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;scrollbar-width:none}
+.guide-nav::-webkit-scrollbar{display:none}
+.guide-chip{flex:none;padding:7px 13px;border-radius:99px;background:var(--cell);box-shadow:var(--shadow);font-size:13px;font-weight:600;color:var(--label2);border:.5px solid var(--sep)}
+.guide-chip.sel{background:var(--blue);color:#fff;border-color:transparent}
+.guide-card{background:var(--cell);border-radius:14px;padding:14px 16px;margin-top:10px;box-shadow:var(--shadow);font-size:15px;line-height:1.45}
+.guide-card h3{margin:0 0 6px;font-size:16px;font-weight:600}
+.guide-card p{margin:0 0 8px;color:var(--label2)}
+.guide-card p:last-child{margin-bottom:0}
+.guide-card code{font-family:var(--mono);font-size:13px;background:var(--fill);padding:2px 6px;border-radius:6px;color:var(--label)}
+.pinout-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.pinout-tbl th,.pinout-tbl td{text-align:left;padding:7px 8px;border-bottom:.5px solid var(--sep)}
+.pinout-tbl th{color:var(--label2);font-weight:600;font-size:12px}
+.pinout-tbl tr:last-child td{border-bottom:0}
+.notify-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.notify-card{background:var(--cell);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:4px}
+.notify-card .nk{font-size:12px;color:var(--label2);font-weight:600}
+.notify-card .nv{font-size:13px;font-weight:600}
+.preset-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.preset-btn{padding:8px 12px;border-radius:10px;background:var(--cell);box-shadow:var(--shadow);font-size:13px;font-weight:600;color:var(--blue);border:.5px solid var(--sep)}
+.preset-btn:active{opacity:.7}
 
 .progress{height:4px;border-radius:2px;background:var(--fill);overflow:hidden;margin:8px 0 16px}
 .progress>i{display:block;height:100%;width:0;background:var(--blue);border-radius:2px;transition:width .3s linear}
@@ -374,6 +406,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17H3v-5l2.5-5.5A2 2 0 0 1 7.3 5h9.4a2 2 0 0 1 1.8 1.5L21 12v5h-2"/><path d="M3 12h18M9 17h6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
   <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v4M7 12l3-4 4 1 3 3M11 15 10 8"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
 </svg>
 
 <header class="navbar" id="navbar">
@@ -419,7 +453,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
             <rect class="slat" x="40" y="88"  width="240" height="31"/><line class="slat-line" x1="40" x2="280" y1="119" y2="119"/>
             <rect class="slat" x="40" y="120" width="240" height="31"/><line class="slat-line" x1="40" x2="280" y1="151" y2="151"/>
             <rect class="slat" x="40" y="152" width="240" height="32"/>
-            <rect x="148" y="170" width="24" height="4" rx="2" fill="var(--label3)"/>
+            <rect class="door-handle" x="148" y="170" width="24" height="4" rx="2"/>
           </g>
         </g>
       </svg>
@@ -540,6 +574,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
       <div class="group-h" id="acctSec">Account</div>
       <div class="list">
         <div class="row"><span class="lbl">Signed In As</span><span class="val" id="acctRole">Admin</span></div>
+        <button class="row admin-only" id="acctPasskeyRow" onclick="openPasskeysSheet()"><span class="lbl">Passkeys<small>Face ID, Touch ID or security key</small></span><span class="val" id="acctPasskeysVal">None</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="row admin-only" id="acctPinRow" onclick="openPinSheet()"><span class="lbl">Change Admin PIN</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="row admin-only" id="acctGuestRow" onclick="openGuestSheet()"><span class="lbl">Guest Access</span><span class="val" id="acctGuestVal">Off</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="row admin-only" id="acctTokenRow" onclick="openTokenSheet()"><span class="lbl">Integration Token</span><svg class="i chev"><use href="#i-chev"/></svg></button>
@@ -563,7 +598,14 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     </div>
     <div class="group-f admin-only" id="acNote">Halo warns you a minute before closing (Keep Open in the app or the alert), waits while there's motion in the garage, and only closes when the contact sensor confirms the door is open. Your opener's safety sensors must be working.</div>
 
-    <div class="group-h" id="pushSec">Halo Notifications</div>
+    <div class="group-h" id="pushSec">Channel Readiness</div>
+    <div class="notify-grid" id="notifyGrid">
+      <div class="notify-card"><span class="nk">Halo Push</span><span class="nv" id="ncPush">—</span></div>
+      <div class="notify-card"><span class="nk">ntfy</span><span class="nv" id="ncNtfy">—</span></div>
+      <div class="notify-card"><span class="nk">HA Critical</span><span class="nv" id="ncHa">—</span></div>
+    </div>
+
+    <div class="group-h">Halo Notifications</div>
     <div class="list">
       <div class="row"><span class="lbl">On This Device<small>Alerts from Halo itself, with the Halo icon</small></span><label class="switch"><input type="checkbox" id="pushThis" onchange="togglePush(this.checked)"></label></div>
       <div class="row"><span class="lbl">Devices</span><span class="val" id="pushDevices">None yet</span></div>
@@ -575,7 +617,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     <div class="list admin-only">
       <button class="row" onclick="openHaSheet()"><span class="lbl">Home Assistant App<small>Real critical alerts on iPhone, even on silent</small></span><span class="val" id="haAlertVal">Not set up</span><svg class="i chev"><use href="#i-chev"/></svg></button>
     </div>
-    <div class="group-f admin-only">Halo marks each alert by severity. Info: door opened or closed. Warning: left open, closing soon (breaks through Focus). Critical: the door didn't close (sounds even on silent, through the Home Assistant app). iPhone doesn't allow coloured notification text, so critical alerts start with "Critical:".</div>
+    <div class="group-f admin-only">Severity levels: <b>Info</b> (opened/closed), <b>Warning</b> (left open / closing soon — breaks through Focus), and <b>Critical</b> (door failed to close — sounds even on silent via Home Assistant).</div>
 
     <div class="group-h admin-only" id="notifySec">Door Alerts</div>
     <div class="list admin-only">
@@ -587,22 +629,23 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
         <div class="seg" id="nLeftSeg"><button data-v="0">Off</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="30">30 min</button></div></div>
       <button class="row nmore" onclick="copyTopic()"><span class="lbl">ntfy Topic<small id="nTopicHint">Tap to copy</small></span><span class="val mono" id="nTopic">—</span></button>
       <a class="row nmore" id="nOpenLink" href="#" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="lbl">Open Topic in ntfy<small>Or open the ntfy app, tap +, and paste the topic</small></span><svg class="i chev"><use href="#i-chev"/></svg></a>
-      <div class="row nmore"><span class="lbl">Last Alert</span><span class="val" id="nLast">None sent yet</span></div>
+      <div class="row nmore"><span class="lbl">Last Alert<small id="nLastSub">Per-channel delivery feedback</small></span><span class="val" id="nLast">None sent yet</span></div>
       <button class="row nmore tint" onclick="testNotify()"><span class="lbl">Send Test Notification</span></button>
     </div>
+    <div class="group-f admin-only" id="nTestResult" hidden></div>
     <div class="group-f bad admin-only" id="nError" hidden></div>
-    <div class="group-f admin-only" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (below) and/or the free <b>ntfy</b> app.</div>
+    <div class="group-f admin-only" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (above) and/or the free <b>ntfy</b> app.</div>
   </main>
 
   <main class="view" id="view-dev-sensors" data-title="Sensors &amp; Car" data-sub="true">
-    <div class="large"><h1>Sensors &amp; Car</h1><p>Wyze sensors and car detection</p></div>
+    <div class="large"><h1>Sensors &amp; Car</h1><p>Wyze, Zigbee2MQTT &amp; car presence</p></div>
 
     <div class="group-h" id="sensorsSec">Paired Sensors</div>
     <div class="list icons" id="sensorList"></div>
     <div class="list icons" style="margin-top:8px">
       <button class="row tint" onclick="openSheet('addSensor')"><span class="sq" style="background:var(--green)"><svg class="i"><use href="#i-link"/></svg></span><span class="lbl">Add Sensor</span></button>
     </div>
-    <div class="group-f">Tap a sensor to choose what it does: garage door contact, or car motion.</div>
+    <div class="group-f">Supports Wyze Sense, Zigbee2MQTT contact sensors (Tuya/Aqara), and SONOFF SNZB-06P 24 GHz mmWave presence via ZigStar Stick Pro (ZBStick-P).</div>
 
     <div class="group-h" id="sensorSec">Contact Sensor</div>
     <div class="list">
@@ -645,7 +688,23 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   </main>
 
   <main class="view" id="view-dev-rf" data-title="Remote &amp; RF" data-sub="true">
-    <div class="large"><h1>Remote &amp; RF</h1><p>Opener pairing and rolling code</p></div>
+    <div class="large"><h1>Remote &amp; RF</h1><p>Opener compatibility, pairing &amp; rolling code</p></div>
+
+    <div class="group-h" id="learnColorSec">Opener Learn Button Color</div>
+    <div class="list">
+      <div class="row" style="display:block;padding:10px 16px 8px">
+        <span style="display:block;font-size:15px;margin-bottom:4px">Select your ceiling motor's Learn button</span>
+        <div class="seg" id="learnColorSeg">
+          <button data-v="purple"><span class="learn-dot" style="background:#af52de"></span>Purple</button>
+          <button data-v="red"><span class="learn-dot" style="background:#ff3b30"></span>Red</button>
+          <button data-v="orange"><span class="learn-dot" style="background:#ff9500"></span>Orange</button>
+          <button data-v="yellow"><span class="learn-dot" style="background:#ffcc00"></span>Yellow</button>
+          <button data-v="green"><span class="learn-dot" style="background:#34c759"></span>Green</button>
+        </div>
+      </div>
+      <div class="row"><span class="lbl">Compatibility</span><span class="val" id="learnCompat">—</span></div>
+    </div>
+    <div class="group-f" id="learnNote">Purple (315 MHz) and Red/Orange (390 MHz) use Security+ 1.0 and work directly with CC1101. Yellow (Security+ 2.0) and Green (Billion Code) are not supported directly via CC1101.</div>
 
     <div class="group-h" id="sec-pairing">Pairing</div>
     <div class="list icons">
@@ -740,6 +799,156 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
         <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
       </div>
     </div></div>
+
+    <div class="group-h" id="sec-doorcolor">Garage Door Color</div>
+    <div class="list">
+      <div class="row" style="display:block;padding:12px 16px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="lbl">Door Panel Color</span>
+          <span class="val" id="doorColorName">Default</span>
+        </div>
+        <div class="swatches" id="doorSwatches">
+          <button class="swatch" data-c="default" title="Default" style="background:linear-gradient(135deg,#d1d1d6,#8e8e93)"></button>
+          <button class="swatch" data-c="#f2f2f7" title="Classic White" style="background:#f2f2f7"></button>
+          <button class="swatch" data-c="#d8ccb8" title="Almond / Sand" style="background:#d8ccb8"></button>
+          <button class="swatch" data-c="#5c4033" title="Espresso" style="background:#5c4033"></button>
+          <button class="swatch" data-c="#3a3a3c" title="Charcoal" style="background:#3a3a3c"></button>
+          <button class="swatch" data-c="#1d3557" title="Navy Blue" style="background:#1d3557"></button>
+          <button class="swatch" data-c="#2d4f3c" title="Forest Green" style="background:#2d4f3c"></button>
+          <button class="swatch" data-c="#9e3b33" title="Terracotta Red" style="background:#9e3b33"></button>
+          <button class="swatch" data-c="#6e44a8" title="Royal Purple" style="background:#6e44a8"></button>
+          <label class="swatch-custom" title="Custom color"><input type="color" id="doorCustomColor" value="#636366">Custom</label>
+        </div>
+      </div>
+    </div>
+    <div class="group-f">Customizes the garage door illustration on the Home screen to match your real door.</div>
+  </main>
+
+  <!-- AUTOMATIONS TAB -->
+  <main class="view" id="view-automations" data-title="Automations">
+    <div class="large"><h1>Automations</h1><p>Apple Home, Google Home &amp; Halo rules</p></div>
+
+    <div class="group-h">Apple Home (Built-In HomeKit)</div>
+    <div class="list">
+      <div class="row"><span class="lbl">Built-in Apple Home<small>Easiest path — no Homebridge required</small></span><label class="switch"><input type="checkbox" id="hkEnabled2" onchange="setHomeKit(this.checked)"></label></div>
+      <div class="row hkmore2"><span class="lbl">Status</span><span class="val" id="hkStatus2">—</span></div>
+      <div class="row hkmore2"><span class="lbl">Setup Code<small>Home app: + &gt; Add Accessory &gt; More Options</small></span><span class="val mono" id="hkCode2">—</span></div>
+      <button class="row hkmore2 destructive" onclick="resetHomeKit()"><span class="lbl">Reset Pairing</span></button>
+    </div>
+    <div class="group-f" id="hkNote2">Halo appears in the Apple Home app as a native bridge with the garage door and courtesy light. Away from home, Apple Home requires an Apple TV or HomePod.</div>
+
+    <div class="group-h">Homebridge (Optional)</div>
+    <div class="guide-card">
+      <h3>Using Homebridge Instead?</h3>
+      <p>If you already run Homebridge, install <code>homebridge-chamberlain-cc1101</code> from this repo and turn <b>Built-in Apple Home</b> off above so the door doesn't appear twice.</p>
+    </div>
+
+    <div class="group-h">Google Home</div>
+    <div class="guide-card">
+      <h3>Connect Halo to Google Home</h3>
+      <p><b>Option A (Home Assistant — Recommended):</b> Add Home Assistant's MQTT integration pointed at your Pi's broker (<code>127.0.0.1:1883</code>). Halo auto-discovers as <b>Halo Garage</b>, then link Home Assistant to Google Home (via Nabu Casa or Google Assistant manual integration) to say <i>"Hey Google, close the garage door"</i>.</p>
+      <p><b>Option B (Homebridge):</b> Install the <code>homebridge-gsh</code> (Google Smart Home) plugin in Homebridge alongside <code>homebridge-chamberlain-cc1101</code>.</p>
+    </div>
+
+    <div class="group-h admin-only">Halo Built-In Rules</div>
+    <div class="list admin-only" id="autoList2"></div>
+    <div class="list admin-only" style="margin-top:8px"><button class="row tint" onclick="openAutoSheet()"><span class="lbl">Add Custom Automation</span></button></div>
+    <div class="preset-row admin-only">
+      <button class="preset-btn" onclick="addAutoPreset('time','22:00','if_open','close_door')">+ Nightly 10 PM Close</button>
+      <button class="preset-btn" onclick="addAutoPreset('left_open',null,'if_open','close_door')">+ Close If Left Open</button>
+      <button class="preset-btn" onclick="addAutoPreset('car_arrived',null,'','light')">+ Light On Car Arrival</button>
+    </div>
+    <div class="group-f admin-only">Safety first: Halo automations never open the door, and only close it when the contact sensor confirms it's open.</div>
+  </main>
+
+  <!-- GUIDE TAB -->
+  <main class="view" id="view-guide" data-title="Guide">
+    <div class="large"><h1>Setup Guide</h1><p>Wiring, pairing, sensors &amp; troubleshooting</p></div>
+
+    <div class="guide-nav" id="guideNav">
+      <button class="guide-chip sel" onclick="showGuideSec('g-compat', this)">Compatibility</button>
+      <button class="guide-chip" onclick="showGuideSec('g-wiring', this)">CC1101 Wiring</button>
+      <button class="guide-chip" onclick="showGuideSec('g-pairing', this)">Pairing</button>
+      <button class="guide-chip" onclick="showGuideSec('g-sensors', this)">Sensors (Z2M / Wyze)</button>
+      <button class="guide-chip" onclick="showGuideSec('g-smart', this)">Smart Home &amp; Alerts</button>
+      <button class="guide-chip" onclick="showGuideSec('g-trouble', this)">Troubleshooting</button>
+    </div>
+
+    <div id="g-compat" class="guide-sec">
+      <div class="guide-card">
+        <h3>Opener Learn Button Compatibility</h3>
+        <p>Check the color of the <b>Learn</b> button on your ceiling motor:</p>
+        <table class="pinout-tbl">
+          <tr><th>Color</th><th>Protocol &amp; Freq</th><th>Status</th></tr>
+          <tr><td><span class="learn-dot" style="background:#af52de"></span><b>Purple</b> (2005–2014)</td><td>Security+ 1.0 · 315 MHz</td><td class="ok">Supported</td></tr>
+          <tr><td><span class="learn-dot" style="background:#ff3b30"></span><b>Red / Orange</b> (1997–2005)</td><td>Security+ 1.0 · 390 MHz</td><td class="ok">Supported (set 390 MHz)</td></tr>
+          <tr><td><span class="learn-dot" style="background:#ffcc00"></span><b>Yellow</b> (2011+)</td><td>Security+ 2.0 · Tri-band</td><td class="warn">Not direct CC1101</td></tr>
+          <tr><td><span class="learn-dot" style="background:#34c759"></span><b>Green</b> (1993–1997)</td><td>Billion Code · 390 MHz</td><td class="bad">Not supported</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div id="g-wiring" class="guide-sec" hidden>
+      <div class="guide-card">
+        <h3>CC1101 SPI Wiring (Raspberry Pi)</h3>
+        <p>Use a <b>315 MHz</b> CC1101 module (many cheap boards are 433 MHz — verify the crystal/label and attach a proper 315 MHz SMA antenna). Connect to <b>3.3 V only</b> (never 5 V):</p>
+        <table class="pinout-tbl">
+          <tr><th>CC1101 Pin</th><th>Pi GPIO</th><th>Physical Pin</th></tr>
+          <tr><td><b>VCC</b></td><td>3.3V Power</td><td>Pin 1</td></tr>
+          <tr><td><b>GND</b></td><td>Ground</td><td>Pin 6</td></tr>
+          <tr><td><b>MOSI / SI</b></td><td>GPIO 10 (MOSI)</td><td>Pin 19</td></tr>
+          <tr><td><b>MISO / SO</b></td><td>GPIO 9 (MISO)</td><td>Pin 21</td></tr>
+          <tr><td><b>SCK / SCLK</b></td><td>GPIO 11 (SCLK)</td><td>Pin 23</td></tr>
+          <tr><td><b>CSN / CS</b></td><td>GPIO 8 (CE0)</td><td>Pin 24</td></tr>
+          <tr><td><b>GDO0</b></td><td>GPIO 24 (Async TX)</td><td>Pin 18</td></tr>
+        </table>
+        <p style="margin-top:8px">Enable SPI via <code>sudo raspi-config</code> → <b>Interface Options</b> → <b>SPI</b> → Enable, then reboot.</p>
+      </div>
+    </div>
+
+    <div id="g-pairing" class="guide-sec" hidden>
+      <div class="guide-card">
+        <h3>1. Pair the Garage Door</h3>
+        <p>Hold the Pi <b>1–2 feet</b> from the ceiling motor's hanging antenna wire during pairing.</p>
+        <p>Press and release the <b>Learn</b> button on the motor (LED stays on 30 s), then go to <b>Device → Remote &amp; RF → Pair Door</b> and tap <b>Send Pairing Signal</b>. The opener light blinks when paired.</p>
+      </div>
+      <div class="guide-card">
+        <h3>2. Pair the Courtesy Light</h3>
+        <p>Requires a Chamberlain/LiftMaster <b>LIGHT + LOCK</b> wall console. Make sure the door is closed, hold <b>Light</b> then also hold <b>Lock</b> on the wall console, and tap <b>Send Light Pairing Signal</b> while holding both until the opener lights flash.</p>
+      </div>
+    </div>
+
+    <div id="g-sensors" class="guide-sec" hidden>
+      <div class="guide-card">
+        <h3>Zigbee2MQTT + ZigStar Stick Pro (ZBStick-P)</h3>
+        <p>The recommended modern local sensor setup (no discontinued Wyze v1 bridge required):</p>
+        <p>• Plug in your <b>ZigStar Stick Pro (ZBStick-P)</b> and run Mosquitto + Zigbee2MQTT (<code>zigbee2mqtt/#</code>).</p>
+        <p>• <b>Door Contact</b>: Pair any affordable Z2M door sensor (e.g., Tuya/Aqara contact sensor) via <b>Device → Sensors &amp; Car → Add Sensor</b> and assign it as <b>Garage Door</b>.</p>
+        <p>• <b>Car / Presence</b>: Pair a <b>SONOFF SNZB-06P</b> (24 GHz mmWave Zigbee Human Presence Sensor) and assign it as <b>Car / Motion</b> for reliable continuous presence &amp; courtesy light automation.</p>
+      </div>
+      <div class="guide-card">
+        <h3>Legacy Wyze Sense v1 (WHSB1)</h3>
+        <p>If you already have a Wyze v1 USB bridge (<code>WHSB1</code>), Halo auto-discovers it over <code>wyzesense2mqtt/#</code> and includes a USB watchdog.</p>
+      </div>
+    </div>
+
+    <div id="g-smart" class="guide-sec" hidden>
+      <div class="guide-card">
+        <h3>Apple Home, Google Home &amp; Alerts</h3>
+        <p>• <b>Apple Home</b>: Open the <b>Automations</b> tab and turn on <b>Built-in Apple Home</b>, then scan/enter the Setup Code in iOS Home.</p>
+        <p>• <b>Google Home</b>: Connect Halo to Home Assistant via MQTT (<code>127.0.0.1:1883</code>) or Homebridge <code>homebridge-gsh</code>.</p>
+        <p>• <b>Halo Push Notifications</b>: Requires HTTPS (use <code>sudo tailscale cert</code> on your Pi) and works over Tailscale without opening router ports.</p>
+      </div>
+    </div>
+
+    <div id="g-trouble" class="guide-sec" hidden>
+      <div class="guide-card">
+        <h3>Common Fixes</h3>
+        <p>• <b>Door stopped responding</b>: Rolling code may be out of sync — go to <b>Remote &amp; RF → Resync Rolling Code</b> and jump forward by +100.</p>
+        <p>• <b>Short RF range</b>: Verify you have a 315 MHz CC1101 (not 433 MHz), check the SMA antenna connection, and mount the Pi away from metal garage tracks.</p>
+        <p>• <b>Auto-close won't arm</b>: Auto-close requires a paired contact sensor so Halo never accidentally opens a closed door.</p>
+      </div>
+    </div>
   </main>
 </div>
 
@@ -747,6 +956,8 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="side-brand"><img src="/icon-192.png?v=__ICON_V__" alt="">Halo <span class="side-role-badge" id="sideRoleBadge" onclick="openProfileSheet()">Admin</span></div>
   <button data-tab="home" class="sel"><svg class="i"><use href="#i-home"/></svg>Home</button>
   <button data-tab="activity"><svg class="i"><use href="#i-list"/></svg>Activity</button>
+  <button data-tab="automations"><svg class="i"><use href="#i-bolt"/></svg>Automations</button>
+  <button data-tab="guide"><svg class="i"><use href="#i-book"/></svg>Guide</button>
   <button data-tab="device"><svg class="i"><use href="#i-gear"/></svg>Device</button>
 </nav>
 
@@ -756,11 +967,11 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
 <section class="sheet" id="sheet-pairDoor">
   <div class="grab"></div>
   <div class="sheet-h"><span></span><b>Pair Door</b><button onclick="closeAll()">Done</button></div>
-  <div class="hero-ic" style="background:var(--indigo)"><svg class="i"><use href="#i-garage"/></svg></div>
+  <div class="hero-ic" id="pairDoorIcon" style="background:var(--purple)"><svg class="i"><use href="#i-garage"/></svg></div>
   <h2>Pair with Your Opener</h2>
-  <p class="lead">Halo acts as a new remote. You have 30 seconds after pressing Learn.</p>
+  <p class="lead">Hold the Pi <b>1–2 feet</b> from the motor's hanging antenna wire. You have 30 seconds after pressing Learn.</p>
   <ol class="steps">
-    <li><span>Press and release the purple Learn button on the ceiling motor.</span></li>
+    <li><span>Press and release the <b id="pairLearnWord">purple</b> Learn button on the ceiling motor.</span></li>
     <li><span>The Learn LED stays on for 30 seconds.</span></li>
     <li><span>Tap Send. The opener light blinks when it accepts the code.</span></li>
   </ol>
@@ -815,12 +1026,12 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <div class="grab"></div>
   <div class="sheet-h"><span></span><b>Add Sensor</b><button onclick="closeAll()">Done</button></div>
   <div class="hero-ic" style="background:var(--green)"><svg class="i"><use href="#i-sensor"/></svg></div>
-  <h2>Pair a Wyze Sensor</h2>
-  <p class="lead">Halo asks the Wyze bridge to look for new sensors for about a minute.</p>
+  <h2>Pair a Wyze or Zigbee Sensor</h2>
+  <p class="lead">Halo enables pairing on both Zigbee2MQTT (ZBStick-P) and the Wyze bridge for 60 seconds.</p>
   <ol class="steps">
     <li><span>Tap <b>Start Pairing</b>.</span></li>
-    <li><span>With a pin, press and hold the sensor's reset button until its light blinks (about 5 s).</span></li>
-    <li><span>When it appears below, tap it and choose what it's for.</span></li>
+    <li><span>Hold the reset / pair button on your Zigbee contact sensor, SONOFF SNZB-06P, or Wyze sensor until its LED blinks.</span></li>
+    <li><span>When it appears below, tap it and assign it to Garage Door or Car / Motion.</span></li>
   </ol>
   <button class="btn" id="pairSensorBtn" onclick="startPairing()">Start Pairing</button>
   <div class="found list icons" id="foundList" hidden></div>
@@ -870,6 +1081,17 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     </div>
 
     <div class="auth-options" id="authOptions" hidden>
+      <div class="auth-opt" id="optPasskey" onclick="passkeyLogin()" hidden>
+        <div class="auth-opt-icon" style="background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)">
+          <svg class="i"><use href="#i-key"/></svg>
+        </div>
+        <div class="auth-opt-info">
+          <div class="auth-opt-title">Sign in with Passkey <span class="pill-badge">Admin</span></div>
+          <div class="auth-opt-desc">Face ID, Touch ID or device passkey</div>
+        </div>
+        <svg class="i auth-chev"><use href="#i-chev"/></svg>
+      </div>
+
       <div class="auth-opt" id="optAdmin" onclick="selectAuthRole('admin')">
         <div class="auth-opt-icon admin">
           <svg class="i"><use href="#i-gear"/></svg>
@@ -953,6 +1175,15 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
   <button class="btn red" onclick="replaceToken()">Replace Token</button>
 </section>
 
+<section class="sheet" id="sheet-passkeys">
+  <div class="grab"></div>
+  <div class="sheet-h"><span></span><b>Passkeys</b><button onclick="closeAll()">Done</button></div>
+  <div class="group-h" style="margin-top:6px">Registered Admin Passkeys</div>
+  <div class="list" id="passkeyList"></div>
+  <button class="btn" id="addPasskeyBtn" style="margin-top:14px" onclick="registerPasskey()">Add Passkey for This Device</button>
+  <div class="group-f" id="passkeyNote">Passkeys sign you in as Admin using Face ID, Touch ID or a security key over HTTPS. Your 6-digit PIN remains available as a fallback.</div>
+</section>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -1026,6 +1257,60 @@ function setTheme(v) {
 $("themeSeg").onclick = e => e.target.dataset.v && setTheme(e.target.dataset.v);
 setTheme(localStorage.getItem("halo-theme") || "system");
 
+// ── Garage Door Color & Guide & Learn Color ──────────
+const DOOR_COLOR_NAMES = {
+  "default": "Default", "#f2f2f7": "Classic White", "#d8ccb8": "Almond", "#5c4033": "Espresso",
+  "#3a3a3c": "Charcoal", "#1d3557": "Navy Blue", "#2d4f3c": "Forest Green", "#9e3b33": "Terracotta", "#6e44a8": "Royal Purple"
+};
+function _hexLum(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return 0.5;
+  const n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+function applyDoorColor(color) {
+  const c = color || "default";
+  const hero = $("hero");
+  if (!hero) return;
+  if (c === "default" || !/^#[0-9a-f]{6}$/i.test(c)) {
+    hero.style.removeProperty("--door-slat");
+    hero.style.removeProperty("--door-slat-line");
+    hero.style.removeProperty("--door-frame");
+    hero.style.removeProperty("--door-handle");
+  } else {
+    const lum = _hexLum(c);
+    hero.style.setProperty("--door-slat", c);
+    hero.style.setProperty("--door-slat-line", lum > 0.55 ? "rgba(0,0,0,0.2)" : "rgba(255,255,255,0.22)");
+    hero.style.setProperty("--door-frame", lum > 0.75 ? "#c7c7cc" : "color-mix(in srgb, " + c + " 30%, var(--cell2))");
+    hero.style.setProperty("--door-handle", lum > 0.55 ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.65)");
+  }
+  document.querySelectorAll("#doorSwatches .swatch").forEach(s => s.classList.toggle("sel", (s.dataset.c || "").toLowerCase() === c.toLowerCase()));
+  if ($("doorCustomColor") && /^#[0-9a-f]{6}$/i.test(c)) $("doorCustomColor").value = c;
+  put("doorColorName", "text", DOOR_COLOR_NAMES[c.toLowerCase()] || (c === "default" ? "Default" : c.toUpperCase()));
+}
+function setDoorColor(color) {
+  localStorage.setItem("halo-door-color", color);
+  applyDoorColor(color);
+  if (currentRole === "admin") api("/api/settings", { door_color: color }).catch(() => {});
+}
+if ($("doorSwatches")) {
+  $("doorSwatches").onclick = e => { const b = e.target.closest(".swatch"); if (b && b.dataset.c) setDoorColor(b.dataset.c); };
+  $("doorCustomColor").onchange = e => setDoorColor(e.target.value);
+}
+applyDoorColor(localStorage.getItem("halo-door-color") || "default");
+
+function showGuideSec(id, btn) {
+  document.querySelectorAll(".guide-sec").forEach(s => { s.hidden = s.id !== id; });
+  document.querySelectorAll("#guideNav .guide-chip").forEach(c => c.classList.toggle("sel", c === btn));
+}
+
+function setLearnColor(color) {
+  act(() => api("/api/settings", { learn_button_color: color }), `Opener set to ${color} Learn button`);
+}
+if ($("learnColorSeg")) {
+  $("learnColorSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.v) setLearnColor(b.dataset.v); };
+}
+
 // ── Sign-in (checked by Halo on the Pi) ──────────────
 // The page holds no PIN. Halo answers with a session cookie the page can't read,
 // and refuses every other request until then.
@@ -1050,6 +1335,114 @@ function applyRole(role) {
 }
 function renderAuthInfo() {
   put("acctGuestVal", "text", authInfo.guest_open ? "On, no PIN" : authInfo.guest_enabled ? "On" : "Off");
+  const pks = authInfo.passkeys || [];
+  put("acctPasskeysVal", "text", !authInfo.passkeys_available ? "Unavailable" : pks.length ? `${pks.length} saved` : "None");
+  renderPasskeysList();
+}
+
+// ── WebAuthn / Passkeys ──────────────────────────────
+const canWebAuthn = () => !!(window.isSecureContext && window.PublicKeyCredential);
+function b64uToBuf(s) {
+  const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out.buffer;
+}
+function bufToB64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function encodeCred(cred) {
+  const r = cred.response;
+  const resp = { clientDataJSON: bufToB64u(r.clientDataJSON) };
+  if (r.attestationObject) resp.attestationObject = bufToB64u(r.attestationObject);
+  if (r.authenticatorData) resp.authenticatorData = bufToB64u(r.authenticatorData);
+  if (r.signature) resp.signature = bufToB64u(r.signature);
+  if (r.userHandle) resp.userHandle = bufToB64u(r.userHandle);
+  return { id: cred.id, rawId: bufToB64u(cred.rawId), type: cred.type, response: resp };
+}
+async function passkeyLogin() {
+  if (authBusy || !canWebAuthn()) return;
+  authBusy = true;
+  try {
+    const { options } = await authSend("/api/auth/passkey/login/options", {});
+    options.challenge = b64uToBuf(options.challenge);
+    if (options.allowCredentials) {
+      options.allowCredentials = options.allowCredentials.map(c => ({ ...c, id: b64uToBuf(c.id) }));
+    }
+    const cred = await navigator.credentials.get({ publicKey: options });
+    if (!cred) throw new Error("Passkey sign-in cancelled");
+    const r = await authSend("/api/auth/passkey/login/verify", {
+      credential: encodeCred(cred),
+      device: deviceName(),
+    });
+    enterApp(r.role || "admin");
+  } catch (e) {
+    if (e.name !== "NotAllowedError") toast(e.message || "Passkey sign-in failed", false);
+  } finally {
+    authBusy = false;
+  }
+}
+function renderPasskeysList() {
+  const el = $("passkeyList");
+  if (!el) return;
+  const pks = authInfo.passkeys || [];
+  el.innerHTML = pks.length ? pks.map(p => {
+    const dt = p.created_at ? new Date(p.created_at * 1000).toLocaleDateString() : "";
+    return `<div class="row"><span class="lbl">${esc(p.device || "Passkey")}<small>${dt ? "Added " + dt : "Registered"}</small></span>
+      <button class="val bad" onclick="deletePasskey('${esc(p.id)}')" style="font-weight:600">Remove</button></div>`;
+  }).join("") : `<div class="row"><span class="lbl" style="color:var(--label2)">No passkeys registered yet</span></div>`;
+  const btn = $("addPasskeyBtn"), note = $("passkeyNote");
+  if (btn && note) {
+    const ok = canWebAuthn() && authInfo.passkeys_available !== false;
+    btn.disabled = !ok;
+    note.textContent = !authInfo.passkeys_available
+      ? "Install webauthn>=2.1.0 on the Pi (pip3 install -r requirements.txt) and restart Halo."
+      : !window.isSecureContext
+      ? "Passkeys require HTTPS (Tailscale cert or a public HTTPS reverse proxy)."
+      : "Passkeys sign you in as Admin using Face ID, Touch ID or a security key. Your 6-digit PIN remains available as a fallback.";
+  }
+}
+function openPasskeysSheet() {
+  refreshAuthInfo();
+  renderPasskeysList();
+  openSheet("passkeys");
+}
+async function registerPasskey() {
+  if (!canWebAuthn()) return toast("Passkeys require HTTPS", false);
+  try {
+    const { options } = await authSend("/api/auth/passkey/register/options", {});
+    options.challenge = b64uToBuf(options.challenge);
+    options.user.id = b64uToBuf(options.user.id);
+    if (options.excludeCredentials) {
+      options.excludeCredentials = options.excludeCredentials.map(c => ({ ...c, id: b64uToBuf(c.id) }));
+    }
+    const cred = await navigator.credentials.create({ publicKey: options });
+    if (!cred) throw new Error("Cancelled");
+    const r = await authSend("/api/auth/passkey/register/verify", {
+      credential: encodeCred(cred),
+      device: deviceName(),
+    });
+    authInfo.passkeys = r.passkeys || authInfo.passkeys;
+    authInfo.has_passkeys = !!(authInfo.passkeys && authInfo.passkeys.length);
+    renderAuthInfo();
+    toast(`Passkey added for ${deviceName()}`);
+  } catch (e) {
+    if (e.name !== "NotAllowedError") toast(e.message || "Couldn't add passkey", false);
+  }
+}
+async function deletePasskey(id) {
+  try {
+    const r = await authSend("/api/auth/passkey/delete", { id });
+    authInfo.passkeys = r.passkeys || [];
+    authInfo.has_passkeys = authInfo.passkeys.length > 0;
+    renderAuthInfo();
+    toast("Passkey removed");
+  } catch (e) {
+    toast(e.message || "Couldn't remove passkey", false);
+  }
 }
 async function authSend(path, body = {}) {
   let res;
@@ -1097,6 +1490,7 @@ function showAuthScreen(info, title, note) {
   $("authOptions").hidden = !info || setup;
   $("authPad").hidden = true;
   $("authFooter").hidden = !info;
+  if ($("optPasskey")) $("optPasskey").hidden = !(info && info.has_passkeys && info.passkeys_available !== false && canWebAuthn());
   $("optGuest").hidden = !(info && info.guest_enabled);
   $("authOverlay").classList.remove("hidden");
   if (setup) showPad("setup");
@@ -1403,21 +1797,32 @@ const ACT_TXT = { close_door: "close the door", light: "press the light", lock_o
 function renderSmart(d) {
   if (!d.homekit || !d.automations) return;                    // guests don't get these
   const hk = d.homekit, rules = d.automations;
-  $("hkEnabled").checked = hk.enabled;
-  document.querySelectorAll(".hkmore").forEach(e => { e.hidden = !hk.enabled; });
-  put("hkStatus", "text", !hk.installed ? "Not installed" : hk.error ? "Problem" : !hk.running ? "Starting" : hk.paired ? "Paired" : "Ready to pair");
-  put("hkCode", "text", hk.paired ? "Paired" : (hk.code || "—"));
-  put("hkNote", "text", !hk.installed
-    ? "Built-in Apple Home needs one package on the Pi: sudo pip3 install HAP-python --break-system-packages, then restart Halo."
-    : hk.error || "Halo shows up in the Home app as a bridge with the garage door and a light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Away from home, the Home app needs an Apple TV or HomePod.");
+  const hkSt = !hk.installed ? "Not installed" : hk.error ? "Problem" : !hk.running ? "Starting" : hk.paired ? "Paired" : "Ready to pair";
+  const hkCd = hk.paired ? "Paired" : (hk.code || "—");
+  const hkNt = !hk.installed
+    ? "Built-in Apple Home needs one package on the Pi: pip3 install HAP-python (included in requirements.txt), then restart Halo."
+    : hk.error || "Halo shows up in the Home app as a bridge with the garage door and a light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Away from home, the Home app needs an Apple TV or HomePod.";
+  for (const sfx of ["", "2"]) {
+    if ($("hkEnabled" + sfx)) $("hkEnabled" + sfx).checked = hk.enabled;
+    document.querySelectorAll(".hkmore" + sfx).forEach(e => { e.hidden = !hk.enabled; });
+    put("hkStatus" + sfx, "text", hkSt);
+    put("hkCode" + sfx, "text", hkCd);
+    put("hkNote" + sfx, "text", hkNt);
+  }
   const key = JSON.stringify(rules);
-  if ($("autoList").dataset.key !== key) {
-    $("autoList").dataset.key = key;
-    $("autoList").innerHTML = rules.length ? rules.map(r => `<div class="row"><span class="lbl" onclick="autoActions('${r.id}')" style="cursor:pointer">${esc(TRIG_TXT[r.trigger](r))}<small>${esc(ACT_TXT[r.action][0].toUpperCase() + ACT_TXT[r.action].slice(1))}${r.only_if ? ", " + esc(COND_TXT[r.only_if]) : ""}</small></span>
+  const html = rules.length ? rules.map(r => `<div class="row"><span class="lbl" onclick="autoActions('${r.id}')" style="cursor:pointer">${esc(TRIG_TXT[r.trigger](r))}<small>${esc(ACT_TXT[r.action][0].toUpperCase() + ACT_TXT[r.action].slice(1))}${r.only_if ? ", " + esc(COND_TXT[r.only_if]) : ""}</small></span>
       <label class="switch"><input type="checkbox" ${r.enabled ? "checked" : ""} onchange="toggleAuto('${r.id}', this.checked)"></label></div>`).join("")
       : `<div class="row"><span class="lbl" style="color:var(--label2)">No automations yet</span></div>`;
+  for (const listId of ["autoList", "autoList2"]) {
+    const el = $(listId);
+    if (el && el.dataset.key !== key) { el.dataset.key = key; el.innerHTML = html; }
   }
   put("sub-smart", "text", `${hk.enabled ? (hk.paired ? "Apple Home paired" : "Apple Home on") : "Apple Home off"} · ${rules.length} automation${rules.length === 1 ? "" : "s"}`);
+}
+function addAutoPreset(trigger, at, only_if, action) {
+  const rule = { trigger, only_if: only_if || "", action, enabled: true };
+  if (at) rule.at = at;
+  saveAutos([...(S && S.automations ? S.automations : []), rule]);
 }
 const setHomeKit = on => act(() => api("/api/homekit", { enabled: on }), on ? "Apple Home on" : "Apple Home off", { "homekit.enabled": on });
 const resetHomeKit = () => confirmAction("Reset Apple Home pairing?", "Remove Halo from the Home app first. You'll get a new setup code to add it again.",
@@ -1714,7 +2119,15 @@ function setNotify(changes) {
     Object.fromEntries(Object.entries(changes).map(([k, v]) => ["notifications." + k, v])));
 }
 $("nLeftSeg").onclick = e => e.target.dataset.v && setNotify({ left_open_minutes: +e.target.dataset.v });
-const testNotify = () => act(() => api("/api/notifications/test", { app_url: location.origin }), r => r.message);
+const testNotify = () => act(() => api("/api/notifications/test", { app_url: location.origin }), r => {
+  const el = $("nTestResult");
+  if (el) {
+    el.hidden = false;
+    el.textContent = r.message || "Test notification sent.";
+    el.className = "group-f admin-only " + (r.success ? "ok" : "bad");
+  }
+  return r.message;
+});
 
 // ── Halo notifications (Web Push) ────────────────────
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1811,14 +2224,16 @@ const KIND = { contact: ["i-sensor", "var(--green)", "Contact"], motion: ["i-mot
 function sensorTitle(e) {
   if (e.role === "door") return (S.sensor && S.sensor.name) || "Garage Door Sensor";
   if (e.role === "car") return (S.motion && S.motion.name) || "Car Bay Motion";
-  return e.name || `Wyze ${KIND[e.kind] ? KIND[e.kind][2] : "Sensor"}`;
+  return e.name || `${e.source === "zigbee2mqtt" ? "Zigbee" : "Wyze"} ${KIND[e.kind] ? KIND[e.kind][2] : "Sensor"}`;
 }
 function sensorRow(e, onclick) {
   const [ic, bg, label] = KIND[e.kind] || KIND.unknown;
   const role = e.role === "door" ? '<span class="pill door">Garage door</span>' : e.role === "car" ? '<span class="pill car">Car</span>' : "";
-  const bits = [label, e.mac, e.battery != null ? e.battery + "%" : null, e.last_seen ? ago(e.last_seen) : "Not heard yet"].filter(Boolean);
+  const srcPill = e.source === "zigbee2mqtt" ? '<span class="pill">Z2M</span>' : "";
+  const sig = e.signal_strength != null ? (e.source === "zigbee2mqtt" ? `LQI ${e.signal_strength}` : `${e.signal_strength} dBm`) : null;
+  const bits = [e.model || label, e.mac, e.battery != null ? e.battery + "%" : null, sig, e.last_seen ? ago(e.last_seen) : "Not heard yet"].filter(Boolean);
   return `<button class="row" onclick="${onclick}"><span class="sq" style="background:${bg}"><svg class="i"><use href="#${ic}"/></svg></span>
-    <span class="lbl">${esc(sensorTitle(e))}${role}<small>${esc(bits.join(" · "))}</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>`;
+    <span class="lbl">${esc(sensorTitle(e))}${role}${srcPill}<small>${esc(bits.join(" · "))}</small></span><svg class="i chev"><use href="#i-chev"/></svg></button>`;
 }
 function sensorSheet(mac) {
   const e = (S.sensors || []).find(x => x.mac === mac); if (!e) return;
@@ -2065,12 +2480,12 @@ function render(d) {
   put("distNote", "class", "group-f" + (ds.error || distWarn ? " bad" : ""));
   put("mName", "text", mo.name || "Motion Sensor");
   put("mMac", "text", mo.mac || "—");
-  put("mState", "text", hasMotion ? (mo.active ? "Detected" : "Clear") : "Waiting for report");
+  put("mState", "text", hasMotion ? (mo.active ? "Detected" : mo.stale_cleared ? "Clear (auto-cleared)" : "Clear") : "Waiting for report");
   put("mState", "class", "val " + (mo.active ? "warn" : hasMotion ? "ok" : ""));
   refreshTimes();
   put("mBatt", "text", mo.battery != null ? mo.battery + "%" : "—");
   put("mBatt", "class", "val " + (mo.battery != null && mo.battery < 20 ? "bad" : ""));
-  put("mRssi", "text", mo.signal_strength != null ? mo.signal_strength + " dBm" : "—");
+  put("mRssi", "text", mo.signal_strength != null ? (mo.signal_strength >= 0 ? `LQI ${mo.signal_strength}` : `${mo.signal_strength} dBm`) : "—");
 
   // Server clock offset (countdowns use the server's deadline)
   const offset = d.auto_close ? Date.now() / 1000 - d.auto_close.now : 0;
@@ -2110,7 +2525,7 @@ function render(d) {
   renderSmart(d);
   renderHaAlerts(d);
 
-  // Door alerts
+  // Channel readiness cards + Door alerts
   const n = d.notifications || {};
   $("nEnabled").checked = !!n.enabled;
   $("nNtfy").checked = n.ntfy !== false;
@@ -2120,6 +2535,13 @@ function render(d) {
   const blocker = pushBlocker();
   put("pushNote", "text", blocker && !$("pushThis").checked ? blocker
     : "Each phone that turns this on gets alerts from Halo, with the Halo icon. ntfy keeps working too.");
+  put("ncPush", "text", devs.length ? `${devs.length} device${devs.length === 1 ? "" : "s"}` : blocker ? "Needs HTTPS" : "Not subscribed");
+  put("ncPush", "class", "nv " + (devs.length ? "ok" : blocker ? "warn" : ""));
+  put("ncNtfy", "text", (n.enabled && n.ntfy !== false) ? "Active" : n.ntfy === false ? "Paused" : "Alerts off");
+  put("ncNtfy", "class", "nv " + ((n.enabled && n.ntfy !== false) ? "ok" : ""));
+  const haN = n.home_assistant || {};
+  put("ncHa", "text", haN.ready ? "Ready" : "Not set up");
+  put("ncHa", "class", "nv " + (haN.ready ? "ok" : ""));
   $("nOpen").checked = n.on_open !== false;
   $("nClose").checked = n.on_close !== false;
   $("nEnabled").closest(".list").classList.toggle("notify-on", !!n.enabled);
@@ -2147,7 +2569,20 @@ function render(d) {
     : `Daylight saving time is applied automatically${tz.dst ? " (in effect now)" : ""}.`);
   put("nTopicHint", "text", n.server && !/ntfy\.sh$/.test(n.server) ? `Server ${n.server} · tap to copy` : "Tap to copy");
 
-  // Remote
+  // Remote & Learn button color & Door color sync
+  const lc = d.learn_button_color || "purple";
+  const lp = d.learn_button_profile || {};
+  document.querySelectorAll("#learnColorSeg button").forEach(b => b.classList.toggle("sel", b.dataset.v === lc));
+  put("learnCompat", "text", lp.supported === false ? "Not supported directly" : `Supported · ${Number(d.frequency_mhz).toFixed(0)} MHz`);
+  put("learnCompat", "class", "val " + (lp.supported === false ? "warn" : "ok"));
+  if (lp.notes) put("learnNote", "text", `${lp.years || ""} · ${lp.notes}`);
+  put("pairLearnWord", "text", lc);
+  if ($("pairDoorIcon")) {
+    const dotColors = { purple: "var(--purple)", red: "var(--red)", orange: "var(--orange)", yellow: "var(--yellow)", green: "var(--green)" };
+    $("pairDoorIcon").style.background = dotColors[lc] || "var(--indigo)";
+    $("pairDoorIcon").style.color = lc === "yellow" ? "#000" : "#fff";
+  }
+  if (d.door_color && !localStorage.getItem("halo-door-color")) applyDoorColor(d.door_color);
   put("dFixed", "text", d.fixed_code_hex);
   put("dRolling", "text", d.rolling_code.toLocaleString());
   put("dProto", "text", d.protocol);

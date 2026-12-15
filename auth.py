@@ -7,6 +7,7 @@ Stored in halo_auth.json (owner-only file, never committed):
   integration_token  for other programs/devices (ESPHome, a remote Homebridge)
   action_key         signs the Close Door / Keep Open links in alerts
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -14,6 +15,22 @@ import os
 import secrets
 import threading
 import time
+
+try:
+    import webauthn
+    from webauthn.helpers import base64url_to_bytes, bytes_to_base64url, options_to_json
+    from webauthn.helpers.structs import (
+        AuthenticatorSelectionCriteria,
+        PublicKeyCredentialDescriptor,
+        ResidentKeyRequirement,
+        UserVerificationRequirement,
+    )
+    WEBAUTHN_OK = True
+except ImportError:
+    webauthn = None
+    WEBAUTHN_OK = False
+
+PASSKEY_CHALLENGE_TTL = 120         # 2-minute single-use WebAuthn challenges
 
 PBKDF2_ITERATIONS = 200_000
 PIN_DIGITS = 6
@@ -69,6 +86,7 @@ class AuthStore:
         self.lock = threading.RLock()
         self.data = {}
         self.fails = {}          # client -> {"count", "locks", "until"}
+        self.challenges = {}     # challenge_b64 -> {"kind", "rp_id", "expires"}
         self.load()
 
     # ── storage ──────────────────────────────────────────────────────────────
@@ -88,6 +106,9 @@ class AuthStore:
                     changed = True
             if not isinstance(self.data.get("sessions"), dict):
                 self.data["sessions"] = {}
+                changed = True
+            if not isinstance(self.data.get("passkeys"), list):
+                self.data["passkeys"] = []
                 changed = True
             if changed:
                 self._save()
@@ -116,9 +137,28 @@ class AuthStore:
     def guest_open(self) -> bool:
         return bool((self.data.get("guest") or {}).get("open"))
 
+    @property
+    def has_passkeys(self) -> bool:
+        return bool(self.data.get("passkeys"))
+
+    def passkey_list(self) -> list:
+        with self.lock:
+            return [
+                {
+                    "id": p["id"],
+                    "device": p.get("device") or "Device",
+                    "created_at": p.get("created_at"),
+                    "sign_count": p.get("sign_count", 0),
+                }
+                for p in self.data.get("passkeys", [])
+                if isinstance(p, dict) and p.get("id")
+            ]
+
     def public(self, client: str = None) -> dict:
         return {"setup_required": self.setup_required, "guest_enabled": self.guest_enabled,
                 "guest_open": self.guest_open,
+                "has_passkeys": self.has_passkeys,
+                "passkeys_available": WEBAUTHN_OK,
                 # PINs set before 6-digit PINs: the keypad shows an OK key instead of auto-submitting
                 "pin6": {r: (self.data.get(r) or {}).get("digits") == PIN_DIGITS for r in ("admin", "guest")},
                 "locked_for": self.locked_for(client) if client else 0}
@@ -127,6 +167,7 @@ class AuthStore:
         with self.lock:
             sess = self.data["sessions"].values()
             return {"guest_enabled": self.guest_enabled, "guest_open": self.guest_open,
+                    "passkeys_available": WEBAUTHN_OK, "passkeys": self.passkey_list(),
                     "sessions": {"admin": sum(1 for s in sess if s.get("role") == "admin"),
                                  "guest": sum(1 for s in sess if s.get("role") == "guest")}}
 
@@ -288,9 +329,147 @@ class AuthStore:
         return hmac.compare_digest(good.encode(), str(sig).encode())
 
     def reset(self):
-        """Forget every PIN and session (run from the Pi's shell when a PIN is forgotten)."""
+        """Forget every PIN, passkey, and session (run from the Pi's shell when a PIN is forgotten)."""
         with self.lock:
             self.data["admin"] = None
             self.data["guest"] = None
             self.data["sessions"] = {}
+            self.data["passkeys"] = []
+            self._save()
+
+    # ── WebAuthn / Passkeys (Admin only) ────────────────────────────────────
+    def _prune_challenges(self):
+        now = time.time()
+        for k in [k for k, v in self.challenges.items() if v["expires"] <= now]:
+            self.challenges.pop(k, None)
+
+    @staticmethod
+    def _extract_challenge(credential: dict) -> str:
+        try:
+            cd_raw = credential["response"]["clientDataJSON"]
+            pad = "=" * (-len(cd_raw) % 4)
+            cd = json.loads(base64.urlsafe_b64decode(cd_raw + pad).decode("utf-8"))
+            return cd["challenge"]
+        except (KeyError, ValueError, TypeError):
+            raise AuthError("Invalid passkey response", "bad_credential")
+
+    def _pop_challenge(self, credential: dict, kind: str) -> bytes:
+        chal_b64 = self._extract_challenge(credential)
+        with self.lock:
+            self._prune_challenges()
+            rec = self.challenges.pop(chal_b64, None)
+        if not rec or rec["kind"] != kind or rec["expires"] <= time.time():
+            raise AuthError("Passkey challenge expired; try again", "challenge_expired")
+        return base64url_to_bytes(chal_b64)
+
+    def passkey_register_options(self, rp_id: str, rp_name: str = "Halo Garage") -> dict:
+        if not WEBAUTHN_OK:
+            raise AuthError("Passkey support is not installed (pip install webauthn)", "webauthn_missing", 503)
+        with self.lock:
+            self._prune_challenges()
+            exclude = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["id"]))
+                       for p in self.data.get("passkeys", []) if p.get("id")]
+            opts = webauthn.generate_registration_options(
+                rp_id=rp_id,
+                rp_name=rp_name,
+                user_id=b"halo-admin",
+                user_name="admin",
+                user_display_name="Halo Admin",
+                exclude_credentials=exclude,
+                authenticator_selection=AuthenticatorSelectionCriteria(
+                    resident_key=ResidentKeyRequirement.REQUIRED,
+                    user_verification=UserVerificationRequirement.REQUIRED,
+                ),
+            )
+            chal_b64 = bytes_to_base64url(opts.challenge)
+            self.challenges[chal_b64] = {"kind": "register", "rp_id": rp_id,
+                                         "expires": time.time() + PASSKEY_CHALLENGE_TTL}
+        return json.loads(options_to_json(opts))
+
+    def passkey_register_verify(self, credential: dict, expected_rp_id: str, expected_origin: str,
+                                device: str) -> dict:
+        if not WEBAUTHN_OK:
+            raise AuthError("Passkey support is not installed", "webauthn_missing", 503)
+        expected_challenge = self._pop_challenge(credential, "register")
+        try:
+            ver = webauthn.verify_registration_response(
+                credential=credential,
+                expected_challenge=expected_challenge,
+                expected_rp_id=expected_rp_id,
+                expected_origin=expected_origin,
+                require_user_verification=True,
+            )
+        except Exception as e:
+            raise AuthError(f"Passkey registration failed: {e}", "webauthn_failed")
+        cred_id = bytes_to_base64url(ver.credential_id)
+        entry = {
+            "id": cred_id,
+            "public_key": bytes_to_base64url(ver.credential_public_key),
+            "sign_count": int(ver.sign_count),
+            "device": (device or "Device")[:40],
+            "created_at": int(time.time()),
+        }
+        with self.lock:
+            self.data["passkeys"] = [p for p in self.data.get("passkeys", []) if p.get("id") != cred_id]
+            self.data["passkeys"].append(entry)
+            self._save()
+        return {"id": cred_id, "device": entry["device"], "created_at": entry["created_at"],
+                "sign_count": entry["sign_count"]}
+
+    def passkey_login_options(self, rp_id: str) -> dict:
+        if not WEBAUTHN_OK:
+            raise AuthError("Passkey support is not installed", "webauthn_missing", 503)
+        with self.lock:
+            if not self.has_passkeys:
+                raise AuthError("No passkeys registered", "no_passkeys", 400)
+            self._prune_challenges()
+            allow = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["id"]))
+                     for p in self.data.get("passkeys", []) if p.get("id")]
+            opts = webauthn.generate_authentication_options(
+                rp_id=rp_id,
+                allow_credentials=allow,
+                user_verification=UserVerificationRequirement.REQUIRED,
+            )
+            chal_b64 = bytes_to_base64url(opts.challenge)
+            self.challenges[chal_b64] = {"kind": "login", "rp_id": rp_id,
+                                         "expires": time.time() + PASSKEY_CHALLENGE_TTL}
+        return json.loads(options_to_json(opts))
+
+    def passkey_login_verify(self, credential: dict, expected_rp_id: str, expected_origin: str,
+                             client: str, device: str) -> str:
+        if not WEBAUTHN_OK:
+            raise AuthError("Passkey support is not installed", "webauthn_missing", 503)
+        self._check_locked(client)
+        expected_challenge = self._pop_challenge(credential, "login")
+        cred_id = str(credential.get("id") or credential.get("rawId") or "")
+        with self.lock:
+            rec = next((p for p in self.data.get("passkeys", []) if p.get("id") == cred_id), None)
+        if not rec:
+            self._fail(client)
+            raise AuthError("Unrecognized passkey", "unknown_passkey", 401)
+        try:
+            ver = webauthn.verify_authentication_response(
+                credential=credential,
+                expected_challenge=expected_challenge,
+                expected_rp_id=expected_rp_id,
+                expected_origin=expected_origin,
+                credential_public_key=base64url_to_bytes(rec["public_key"]),
+                credential_current_sign_count=int(rec.get("sign_count", 0)),
+                require_user_verification=True,
+            )
+        except Exception as e:
+            self._fail(client)
+            raise AuthError(f"Passkey verification failed: {e}", "webauthn_failed", 401)
+        self.fails.pop(client, None)
+        with self.lock:
+            rec["sign_count"] = int(ver.new_sign_count)
+            self._save()
+            return self._new_session("admin", device or rec.get("device") or "Passkey")
+
+    def passkey_delete(self, cred_id: str):
+        with self.lock:
+            before = len(self.data.get("passkeys", []))
+            self.data["passkeys"] = [p for p in self.data.get("passkeys", []) if p.get("id") != cred_id]
+            if len(self.data["passkeys"]) == before:
+                raise AuthError("Passkey not found", "not_found", 404)
             self._save()

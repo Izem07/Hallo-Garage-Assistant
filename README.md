@@ -2,11 +2,29 @@
 
 <h1 align="center">Halo</h1>
 <p align="center"><b>Smart home automation for the garage.</b><br>
-A Raspberry Pi + CC1101 that becomes a real Chamberlain Security+ 1.0 remote, with an iOS-style app, Apple Home and a Wyze contact sensor for ground truth.</p>
+A Raspberry Pi + CC1101 that becomes a real Chamberlain Security+ 1.0 remote, with an iOS-style app, built-in Apple Home, Google Home, built-in Setup Guide &amp; Automations, and local Zigbee2MQTT / Wyze sensor ground truth.</p>
 
 ---
 
-Halo drives Chamberlain, LiftMaster and Craftsman openers with the **purple Learn button** (315 MHz, Security+ 1.0 rolling code). No relay wired into the opener: Halo pairs as a new remote, the same way a handheld one does.
+Halo drives Chamberlain, LiftMaster and Craftsman openers that use **Security+ 1.0** rolling codes. No relay wired into the opener: Halo pairs as a new remote, the same way a handheld one does.
+
+## Opener Compatibility (Learn Button Color)
+
+Check the color of the **Learn** button on your ceiling motor before buying hardware:
+
+| Learn Button Color | Years | Protocol &amp; Frequency | Halo Support | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Purple** | 2005–2014 | Security+ 1.0 · **315 MHz** | **Supported** | Recommended default. Native 315 MHz CC1101. |
+| **Red / Orange** | 1997–2005 | Security+ 1.0 · **390 MHz** | **Supported** | Select Red/Orange in **Device → Remote &amp; RF** (tunes CC1101 to 390 MHz; 390/433 MHz antenna gives best range). |
+| **Yellow** | 2011–present | Security+ 2.0 · Tri-band (310/315/390 MHz) | **Not supported** | Uses encrypted Security+ 2.0 packets; cannot be emulated by simple 315 MHz CC1101 replay. Use a Security+ 2.0 bridge (e.g. ratgdo). |
+| **Green** | 1993–1997 | Billion Code · 390 MHz | **Not supported** | Legacy fixed-frame protocol, different from Security+ 1.0. |
+
+## Prerequisites
+
+* **Raspberry Pi** with Raspberry Pi OS (Bookworm 64-bit Lite or Desktop recommended), flashed with **Raspberry Pi Imager** with SSH and Wi-Fi configured.
+* **Optional (for sensors):** Docker + Mosquitto MQTT broker + **Zigbee2MQTT** (with a ZigStar Stick Pro `ZBStick-P`) or `wyzesense2mqtt`.
+* **Optional (for away-from-home &amp; Push notifications):** **Tailscale** (free personal plan) for encrypted remote access and HTTPS certificates.
+* **Optional (for voice / smart home):** Apple Home (built-in via `HAP-python`, or Homebridge) and/or Home Assistant / Google Home.
 
 ## Highlights
 
@@ -21,7 +39,14 @@ Halo drives Chamberlain, LiftMaster and Craftsman openers with the **purple Lear
 * **Is the car home?** Two ceiling distance sensors measure what's parked below. A car is tall **and** wide, so a tall person is never mistaken for one. A Wyze motion sensor can give an estimate instead. Either way, you can correct it with a tap.
 * **Auto-close.** Closes the door after it's been left open, but only when the contact sensor confirms it's open, after a warning with **Keep Open**, and not while someone's moving in the garage.
 * **Sensors & bridge.** Pair Wyze sensors and choose what each one does from the app. If the USB bridge drops or is replugged, Halo reconnects it automatically.
-* **Real sign-in.** The Pi checks a PIN before anyone can use Halo. Admin has full control; an optional Guest PIN allows only the door, the light and live status. PINs are stored as salted hashes, and repeated wrong PINs lock sign-in for a while.
+* **Real sign-in &amp; Passkeys.** The Pi checks a 6-digit PIN or native **WebAuthn Passkey** (Face ID, Touch ID, security key) before anyone can use Halo. Admin has full control; an optional Guest PIN allows only the door, the light and live status. PINs are stored as salted hashes, and repeated wrong PINs lock sign-in for a while.
+
+### Passkeys (Face ID / Touch ID) over HTTPS &amp; Reverse Proxy
+Halo supports native WebAuthn Passkeys for Admin sign-in (with your 6-digit PIN always available as a fallback). Because browsers require a secure HTTPS origin for Passkeys:
+1. Ensure `webauthn>=2.1.0` is installed (`pip3 install -r requirements.txt --break-system-packages`).
+2. Access Halo over **HTTPS** — either via Tailscale HTTPS (`https://<pi-hostname>.<tailnet>.ts.net:8443`) or your own HTTPS reverse proxy (e.g. Caddy / nginx) with a custom domain.
+3. If using a reverse proxy with a custom domain, set `"public_domain": "garage.example.com"` in `remote_config.json` and ensure your proxy forwards `Host` and `X-Forwarded-Proto: https` headers so Halo verifies the WebAuthn origin and sets `Secure` session cookies properly.
+4. Sign in as Admin, open **Device → Account → Passkeys**, and tap **Add Passkey for This Device**.
 * **Remote lock.** While it is on, every door command is refused, including from HomeKit.
 * **Apple Home & Siri.** Bundled Homebridge plugin exposes the door and the light.
 
@@ -58,13 +83,31 @@ flowchart TD
 
 ## Hardware
 
-1. **Raspberry Pi 3B+** (or any 40-pin Pi running Raspberry Pi OS).
-2. **TI CC1101** sub-1 GHz module with a 315 MHz antenna.
-3. *(Optional)* **Wyze Sense v1 USB bridge (WHSB1)** + **Wyze Sense v2 contact sensor**.
-4. 6 female-to-female jumper wires.
+1. **Raspberry Pi 3B+** (or Pi 4 / Pi Zero 2 W / any 40-pin Pi running Raspberry Pi OS).
+2. **microSD card** (16 GB+ A1/Application Class recommended) and a **5 V 2.5 A+ Raspberry Pi power supply**.
+3. **TI CC1101** sub-1 GHz module (**315 MHz** version for Purple Learn buttons, or **390/433 MHz** for Red/Orange) with an **SMA antenna** tuned to the matching band.
+   > [!WARNING]
+   > **Check the module frequency &amp; pinout!** Many inexpensive CC1101 boards online are **433 MHz** (which have poor range at 315 MHz) and use varying header layouts. Verify the crystal/silkscreen says 315 MHz and check the pin labels on your specific PCB before wiring. Adding an external 315 MHz SMA whip antenna dramatically improves range over tiny PCB/coil antennas.
+4. *(Recommended)* **Local ground-truth sensors:**
+   * **Modern Zigbee2MQTT option:** **ZigStar Stick Pro (`ZBStick-P`)** USB coordinator + an affordable Zigbee contact sensor (e.g. Tuya/Aqara door sensor) + optional **SONOFF SNZB-06P** (24 GHz mmWave Zigbee Human Presence Sensor).
+   * **Legacy Wyze option:** **Wyze Sense v1 USB bridge (`WHSB1`)** + **Wyze Sense v2** contact/motion sensors *(note: the WHSB1 bridge is discontinued and can only be sourced secondhand; Zigbee2MQTT is recommended for new builds)*.
+5. **6–7 female-to-female jumper wires** and an optional **3D-printed Raspberry Pi + CC1101 enclosure** (if your case has an SMA lid, mount the CC1101 SMA bulkhead cleanly through the lid away from the Pi's Wi-Fi antenna).
 
 > [!CAUTION]
 > **3.3 V only.** Connecting the CC1101's VCC to 5 V destroys it.
+
+```text
+   CC1101 Module (verify labels on your PCB)        Raspberry Pi 40-Pin Header
+   ┌──────────────────┐                             ┌────────────────────────┐
+   │ VCC (3.3V only!) │ ──────────────────────────► │ Pin 1  (3.3V Power)    │
+   │ GND              │ ──────────────────────────► │ Pin 6  (GND)           │
+   │ MOSI / SI        │ ──────────────────────────► │ Pin 19 (GPIO 10 MOSI)  │
+   │ MISO / SO        │ ──────────────────────────► │ Pin 21 (GPIO 9  MISO)  │
+   │ SCK  / SCLK      │ ──────────────────────────► │ Pin 23 (GPIO 11 SCLK)  │
+   │ CSN  / CS        │ ──────────────────────────► │ Pin 24 (GPIO 8  CE0)   │
+   │ GDO0 (optional)  │ ──────────────────────────► │ Pin 18 (GPIO 24)       │
+   └──────────────────┘                             └────────────────────────┘
+```
 
 | CC1101 | Raspberry Pi | Header pin | Notes |
 | :--- | :--- | :--- | :--- |
@@ -82,17 +125,19 @@ flowchart TD
 ## Install
 
 ```bash
-# 1. Enable SPI: Interfacing Options → SPI → Enable, then reboot
+# 1. Enable SPI: Interface Options → SPI → Enable, then reboot
 sudo raspi-config
 ls -l /dev/spidev0.*          # expect /dev/spidev0.0 /dev/spidev0.1
 
 # 2. Get Halo
 cd ~
-git clone https://github.com/Izem07/Garage-Door-Opener-Cloner.git
-cd Garage-Door-Opener-Cloner
+git clone https://github.com/Izem07/Hallo-Garage-Assistant.git
+cd Hallo-Garage-Assistant
 sudo apt update
 sudo apt install -y python3-pip python3-spidev python3-paho-mqtt mosquitto-clients
 pip3 install -r requirements.txt --break-system-packages
+# (Optional) remote_config.json is auto-generated with a unique remote ID on first run,
+# or you can copy remote_config.example.json if you want to customize settings upfront:
 cp remote_config.example.json remote_config.json
 
 # 3. Check the radio
@@ -165,7 +210,7 @@ The first time you open Halo it asks you to **choose a 6-digit Admin PIN** on Ha
 
 ```bash
 sudo systemctl stop halo            # or garage-door, whatever your service is called
-cd ~/Garage-Door-Opener-Cloner      # the Halo folder
+cd ~/Hallo-Garage-Assistant      # the Halo folder
 python3 web_server.py --reset-auth
 sudo systemctl start halo
 ```
@@ -200,15 +245,16 @@ Halo keeps the rolling code in this file. Optional keys:
 Halo listens on every interface from the moment it starts, so it doesn't wait for Wi-Fi or the internet at boot. It works the moment the LAN is up.
 
 ```bash
-sudo tee /etc/systemd/system/halo.service > /dev/null << 'EOF'
+sudo tee /etc/systemd/system/halo.service > /dev/null << EOF
 [Unit]
 Description=Halo smart garage
-After=network.target mosquitto.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=izem07
-WorkingDirectory=/home/izem07/Garage-Door-Opener-Cloner
+User=$USER
+WorkingDirectory=$HOME/Hallo-Garage-Assistant
 ExecStart=/usr/bin/python3 garage_door.py web --port 8080
 Restart=always
 RestartSec=5
@@ -221,7 +267,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now halo.service
 ```
 
-> Upgrading from the old `garage-door.service`? Run `sudo systemctl disable --now garage-door.service` first so both don't try to bind port 8080.
+> Upgrading from the old `garage-door.service`? Run `sudo systemctl disable --now garage-door.service` first so both don't try to bind port 8080. Note: `After=network-online.target` avoids blocking boot if Mosquitto runs in Docker rather than as a host systemd unit.
 
 ### Updating Halo
 Copy the new files onto the Pi (e.g. `git pull`). **Halo restarts itself**:
@@ -230,8 +276,6 @@ Copy the new files onto the Pi (e.g. `git pull`). **Halo restarts itself**:
 3. It waits until the door isn't moving and the radio isn't transmitting, then restarts in place.
 
 Open apps reconnect within a second and load the new page by themselves.
-
-> **One-time step for this update:** a Halo that's already running predates self-restart, so restart it once by hand: `sudo systemctl restart halo` (or `garage-door` if you still use the old service name). Until then you'll see **"Unknown API endpoint"** (the app is newer than the running server), and alerts keep the old emoji. Both are fixed by that one restart.
 
 To turn self-restart off, set `"auto_restart_on_update": false` in `remote_config.json`.
 
@@ -279,18 +323,25 @@ The status pill only shows **Reconnecting** after 1.5 s without the live link, a
 
 ## Pairing
 
-You can also do both of these from **Device → Pairing** in the app, which walks you through each step.
+You can also do both of these from **Device → Remote & RF** (or the **Guide** tab) in the app, which walks you through each step.
+
+> [!TIP]
+> **Pairing range:** Hold the Pi **1–2 feet** away from the ceiling motor's hanging antenna wire during pairing. Once paired, normal operation works from anywhere in the garage.
 
 ### Door (button 0)
-1. Press and release the **purple Learn** button on the ceiling motor. Its LED stays on for 30 s.
-2. Within 30 s: `python3 garage_door.py pair`
-3. The opener lights blink when the code is accepted.
+1. In **Device → Remote & RF**, select your motor's **Learn button color** (Purple = 315 MHz, Red/Orange = 390 MHz).
+2. Press and release the **Learn** button on the ceiling motor. Its LED stays on for 30 s.
+3. Within 30 s: `python3 garage_door.py pair` (or tap **Pair Door → Send Pairing Signal** in the app).
+4. The opener lights blink when the code is accepted.
+
+> [!NOTE]
+> **Closing without a contact sensor:** Because Chamberlain's wireless RF button is a toggle, if you command Halo to "Close" without a contact sensor installed and Halo's tracked door state is out of sync (for example, someone used a wall button), it could **open** the door instead. Adding a contact sensor prevents this.
 
 ### Courtesy light (button 1)
-The light pairs from the multi-function wall console, not from the Learn button:
+The light requires a Chamberlain/LiftMaster **LIGHT + LOCK** multi-function wall console (it cannot be paired from the motor's Learn button):
 1. Make sure the door is **closed**.
 2. On the wall console, hold **LIGHT**, then also hold **LOCK**.
-3. While holding both: `python3 garage_door.py pair-light`
+3. While holding both: `python3 garage_door.py pair-light` (or tap **Pair Light** in the app).
 4. Keep holding until the opener lights flash.
 
 ---
@@ -369,13 +420,35 @@ Then park. You'll see e.g. *Under the Sensors: Car, 1.45 m tall × 1.83 m wide*.
 
 **Other sensors:** anything that can make an HTTP request can feed Halo, such as an ESPHome board or a script for a VL53L1X laser sensor. Set that sensor's `driver` to `api` and send `POST /api/distance {"id": "front", "distance_cm": 182}`. A **multi-zone** sensor such as the VL53L5CX (8×8 grid) can send its whole grid as `{"id": "grid", "zones": [...64 values in cm...]}` with `driver: "grid"`. Halo then counts a car when its roof fills most of the view (more than 60% of the zones), while a person's head and shoulders fill only a small part.
 
+## Sensors: Zigbee2MQTT (Recommended) &amp; Wyze Sense
+
+Halo receives door contact and car/presence sensor reports over a local **Mosquitto MQTT broker** (used by **both** the door contact sensor and any motion/presence sensor).
+
+### 1. Start Mosquitto (required for MQTT sensors)
+
 ```bash
-# Mosquitto broker
 sudo docker run -d --name=mosquitto --restart=always --net=host eclipse-mosquitto:latest
-mkdir -p /home/izem07/wyzesense-config
+```
+*(Or install natively on the Pi with `sudo apt install -y mosquitto`.)*
+
+### 2. Option A: Zigbee2MQTT + ZigStar Stick Pro (`ZBStick-P`) *(Recommended)*
+
+Because the Wyze v1 USB bridge (`WHSB1`) is discontinued, **Zigbee2MQTT** with a **ZigStar Stick Pro (`ZBStick-P`)** is the recommended local sensor setup:
+* **Door Contact:** Any affordable Zigbee2MQTT door/window sensor (e.g., Tuya `TS0203` or Aqara `MCCGQ11LM`).
+* **Car / Human Presence:** **SONOFF SNZB-06P** (24 GHz mmWave Zigbee Human Presence Sensor) — reports continuous `occupancy` and `illumination` over `zigbee2mqtt/#` for reliable car-bay presence and automatic courtesy lighting.
+  * *24/7 Placement &amp; Tuning:* Aim the SNZB-06P toward the car bay rather than the moving garage door rails, HVAC vents, or metal reflections. To prevent a missed clear packet from leaving motion stuck `Detected` forever, Halo includes `"motion": {"max_hold_sec": 600}` in `remote_config.json` (auto-clears after 10 minutes without a fresh update; set `0` to disable).
+
+1. Plug in your **ZigStar Stick Pro (`ZBStick-P`)** and run Zigbee2MQTT pointed at `mqtt://127.0.0.1:1883` with base topic `zigbee2mqtt`.
+2. In the Halo app, open **Device → Sensors &amp; Car → Add Sensor → Start Pairing** (this enables Zigbee2MQTT `permit_join` for 60 s automatically).
+3. Put your contact sensor or **SONOFF SNZB-06P** into pairing mode. When it appears, tap it and assign it as **Garage Door** or **Car (Motion)**.
+
+### 3. Option B: Wyze Sense v1 (`WHSB1`) + `wyzesense2mqtt` *(Legacy)*
+
+```bash
+mkdir -p ~/wyzesense-config
 ```
 
-`/home/izem07/wyzesense-config/config.yaml`:
+`~/wyzesense-config/config.yaml`:
 ```yaml
 mqtt_host: 127.0.0.1
 mqtt_port: 1883
@@ -385,27 +458,27 @@ usb_dongle: auto
 hass_discovery: true
 ```
 
-`/home/izem07/wyzesense-config/sensors.yaml`:
+`~/wyzesense-config/sensors.yaml` (replace with the 8-character MAC printed on your own sensors):
 ```yaml
-77CB8338:
+<DOOR_SENSOR_MAC>:
   name: Garage Door
   sensor_type: switch
-AABB1122:            # your motion sensor's MAC (printed on the sensor)
+<MOTION_SENSOR_MAC>:
   name: Garage Car Bay
   sensor_type: motion
 ```
 
-The easiest way to tell Halo which sensor is which is from the app (see [Adding sensors](#adding-sensors-from-the-app)). You can also set it in `remote_config.json`:
+The easiest way to tell Halo which sensor is which is from the app (see [Adding sensors](#adding-sensors-from-the-app)). You can also set them in `remote_config.json`:
 ```json
-"sensor_mac": "77CB8338",
-"car_sensor_mac": "AABB1122"
+"sensor_mac": "<DOOR_SENSOR_MAC>",
+"car_sensor_mac": "<MOTION_SENSOR_MAC>"
 ```
 
 Each sensor shows up in the app under a friendly name (**Garage Door Sensor** and **Car Bay Motion** by default). To rename one, tap **Device → Name** (or **Motion Sensor**). The sensor's ID (MAC) is still listed underneath so you can match it to the label on the sensor.
 
 ```bash
 sudo docker run -d --name=wyzesense2mqtt --restart=unless-stopped --privileged --net=host \
-  -v /dev:/dev -v /home/izem07/wyzesense-config:/app/config \
+  -v /dev:/dev -v ~/wyzesense-config:/app/config \
   -e MQTT_HOST=127.0.0.1 -e MQTT_PORT=1883 \
   raetha/wyzesense2mqtt:latest
 ```
@@ -430,9 +503,9 @@ USB bridges drop off: a loose cable, a power blip, or the Pi renumbering USB dev
 
 Sensors are paired inside the bridge itself, so after a reconnect they report again on their own with **no re-pairing**. **Device → Wyze Bridge** shows the status and a **Restart Bridge Now** button, and lets you turn auto-reconnect off.
 
-Halo needs permission to restart the container. Give its user Docker access once, then reboot:
+Halo needs permission to restart the container. Give your user Docker access once, then reboot:
 ```bash
-sudo usermod -aG docker izem07
+sudo usermod -aG docker "$USER"
 ```
 
 Also install this udev rule. It gives the bridge a stable name and restarts wyzesense2mqtt the instant the bridge is plugged in, even if Halo isn't running. `systemd-run --no-block` keeps udev from stalling while Docker restarts:
@@ -449,17 +522,34 @@ No Wyze hardware? Any integration can report the door with `POST /api/sensor {"s
 
 ---
 
-## Apple Home (HomeKit) via Homebridge
+## Apple Home (Built-In — Easiest)
 
-The plugin lives in `homebridge-chamberlain-cc1101/`.
+Halo includes native Apple HomeKit support out of the box (`HAP-python` is already listed in `requirements.txt`), so you don't need Homebridge unless you already run it:
 
+1. Open the **Automations** tab (or **Device → Smart Home**) in Halo and turn on **Built-in Apple Home**.
+2. In the Apple **Home** app: **+ → Add Accessory → More Options**, pick **Halo**, and enter the setup code shown in Halo.
+3. Halo appears as a native bridge with the **Garage Door** and **Garage Light** switch.
+4. *(Away from home)* Apple Home requires an Apple TV or HomePod on your home network, or you can use the Halo app over Tailscale.
+
+## Apple Home via Homebridge (Optional)
+
+If you already run Homebridge, the bundled plugin lives in `homebridge-chamberlain-cc1101/`. (Turn off Built-in Apple Home if using Homebridge so the door doesn't appear twice.)
+
+**Standard / bare-metal Homebridge install:**
 ```bash
-sudo cp -r ~/Garage-Door-Opener-Cloner/homebridge-chamberlain-cc1101/* \
-  /var/lib/docker/volumes/homebridge_data/_data/homebridge-chamberlain-cc1101/
-sudo docker exec -w /homebridge homebridge npm install /homebridge/homebridge-chamberlain-cc1101
+cd ~/Hallo-Garage-Assistant/homebridge-chamberlain-cc1101
+sudo npm install -g .
+sudo systemctl restart homebridge
 ```
 
-Add to `"accessories"` in Homebridge's `config.json` (or use the plugin's settings page in the Homebridge UI), then `sudo docker restart homebridge`:
+**Docker Homebridge install:**
+Copy `homebridge-chamberlain-cc1101/` into your Homebridge config/data directory (e.g. `/path/to/homebridge/homebridge-chamberlain-cc1101`), then install it inside your container:
+```bash
+sudo docker exec -w /homebridge <homebridge-container> npm install /homebridge/homebridge-chamberlain-cc1101
+sudo docker restart <homebridge-container>
+```
+
+Add to `"accessories"` in Homebridge's `config.json` (or use the plugin's settings page in the Homebridge UI):
 ```json
 {
   "accessory": "ChamberlainCC1101",
@@ -495,21 +585,11 @@ What you get in Apple Home:
 
 The ntfy alert buttons still work anywhere, because they never reach the Pi from outside: **Close Door** and **Keep Open** go through ntfy, are signed, expire, and can only close the door or keep it open, never open it.
 
-### Apple Home, built in
-Halo can talk to Apple Home itself, instead of through Homebridge:
-
-```bash
-sudo pip3 install HAP-python --break-system-packages
-```
-
-Restart Halo, then turn on **Built-in Apple Home** in Settings > Smart Home. In the Home app: **+ > Add Accessory > More Options**, pick **Halo**, and enter the setup code from Halo. You get the garage door and a Garage Light button. Remove Halo from Homebridge when you switch, or the door shows up twice. Halo uses port 51827, so both can run while you switch. **Reset Pairing** forgets the pairing and makes a new code (remove Halo from the Home app first). Away from home, the Home app needs an Apple TV or HomePod (that's Apple's rule), or use the Halo app with Tailscale.
-
-### Automations
-**When** (a time of day, the door opens or closes, the car arrives or leaves), **only if** (the door is open or closed, the car is home or away), **do** (close the door, press the light, turn the remote lock on or off, send an alert). Examples: close the door at 23:00 if it's open; turn the remote lock on when the car leaves. Tap an automation to **Run Now** or **Delete**; the switch pauses it.
-
-* Automations **never open the door**.
-* **Close the door** only runs when the contact sensor confirms the door is open, because the remote is a toggle and a wrong guess would open it.
-* Every run is in the Activity tab, marked *Automation*.
+### Automations &amp; Google Home
+Use the dedicated **Automations** tab in Halo to manage Built-in Apple Home, Google Home setup, and Halo's own rules:
+* **Google Home:** Connect Halo to Home Assistant's MQTT integration (`127.0.0.1:1883`) and link Home Assistant to Google Home, or install the `homebridge-gsh` plugin in Homebridge.
+* **Halo Rules:** **When** (a time of day, the door opens or closes, the car arrives or leaves), **only if** (the door is open or closed, the car is home or away), **do** (close the door, press the light, turn the remote lock on or off, send an alert). Examples: close the door at 22:00 if it's open; turn the remote lock on when the car leaves.
+* Automations **never open the door**, and **Close the door** only runs when the contact sensor confirms the door is open.
 
 ## Home Assistant
 
@@ -528,7 +608,7 @@ Your Wyze sensors show up too, because `wyzesense2mqtt` announces them the same 
 **Set up** (Home Assistant in Docker on the Pi, next to the broker):
 
 ```bash
-sudo docker run -d --name homeassistant --restart=unless-stopped --net=host   -v /home/izem07/homeassistant:/config -e TZ=America/New_York   ghcr.io/home-assistant/home-assistant:stable
+sudo docker run -d --name homeassistant --restart=unless-stopped --net=host   -v ~/homeassistant:/config -e TZ=America/New_York   ghcr.io/home-assistant/home-assistant:stable
 ```
 
 Open `http://<pi-ip>:8123`, create your account, then **Settings > Devices & services > Add integration > MQTT**, broker `127.0.0.1`, port `1883`. **Halo Garage** appears within a few seconds.
@@ -623,15 +703,15 @@ iPhones only allow notifications from web apps that are **added to the Home Scre
 
 ### One-time setup
 1. **Tailscale admin console** (login.tailscale.com > DNS): turn on **MagicDNS** and **HTTPS Certificates**.
-2. **On the Pi**, find the Pi's Tailscale name (it looks like `garagemodule.tail1234.ts.net`):
+2. **On the Pi**, find the Pi's Tailscale name (it looks like `<pi-hostname>.<tailnet>.ts.net`):
    ```bash
    tailscale status --self --json | grep -m1 DNSName
    ```
 3. **Create the certificate** next to Halo (replace the name with yours) and let Halo read it:
    ```bash
-   cd ~/Garage-Door-Opener-Cloner
-   sudo tailscale cert --cert-file halo.crt --key-file halo.key garagemodule.tail1234.ts.net
-   sudo chown izem07: halo.crt halo.key
+   cd ~/Hallo-Garage-Assistant
+   sudo tailscale cert --cert-file halo.crt --key-file halo.key <pi-hostname>.<tailnet>.ts.net
+   sudo chown "$USER": halo.crt halo.key
    ```
    Halo notices the certificate within 30 seconds and starts HTTPS. No restart needed.
 4. **Encryption library** (usually already installed on Raspberry Pi OS):
@@ -639,7 +719,7 @@ iPhones only allow notifications from web apps that are **added to the Home Scre
    sudo apt install python3-cryptography
    ```
 5. **On the iPhone**, with Tailscale connected:
-   1. Open `https://garagemodule.tail1234.ts.net:8443` in Safari.
+   1. Open `https://<pi-hostname>.<tailnet>.ts.net:8443` in Safari.
    2. Tap **Share > Add to Home Screen**, then open **Halo from the Home Screen**.
    3. Go to **Device > Halo Notifications > On This Device**, and tap **Allow**.
    4. Tap **Send Test Notification**.
@@ -647,9 +727,9 @@ iPhones only allow notifications from web apps that are **added to the Home Scre
    On Android or a computer, just open the same address in Chrome and turn the switch on.
 
 ### Good to know
-* **The certificate lasts 90 days.** Renew it monthly with a root cron job (`sudo crontab -e`). Halo reloads the new certificate by itself:
+* **The certificate lasts 90 days.** Renew it monthly with a root cron job (`sudo crontab -e`, replacing `<user>` and `<pi-hostname>.<tailnet>.ts.net`). Halo reloads the new certificate by itself:
   ```text
-  0 3 1 * * cd /home/izem07/Garage-Door-Opener-Cloner && tailscale cert --cert-file halo.crt --key-file halo.key garagemodule.tail1234.ts.net && chown izem07: halo.crt halo.key
+  0 3 1 * * cd /home/<user>/Hallo-Garage-Assistant && tailscale cert --cert-file halo.crt --key-file halo.key <pi-hostname>.<tailnet>.ts.net && chown <user>: halo.crt halo.key
   ```
 * **The HTTPS address works wherever Tailscale is connected** on the phone, so keep Tailscale on (VPN On Demand: *Always*) for the Home Screen app. Alerts themselves arrive through Apple's or Google's push service, even when Tailscale is off. The plain `http://<pi-ip>:8080` address still works on home Wi-Fi without Tailscale.
 * **Buttons:** Close Door and Keep Open appear on Android and desktop. On iPhone, tapping the alert opens Halo instead (iOS doesn't show web app buttons).
@@ -769,8 +849,8 @@ Every endpoint except `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` a
 | `/api/auto-close` | POST | `{"enabled": true, "minutes": 10}` | Auto-close settings |
 | `/api/auto-close/hold` | POST | — | Keep the door open until it next closes |
 | `/api/sensors/pair` | POST | `{"seconds": 60}` | Put the Wyze bridge in pairing mode |
-| `/api/sensors/assign` | POST | `{"mac": "77CB8338", "role": "door"}` | Use a sensor for `door`, `car` or `none` |
-| `/api/sensors/remove` | POST | `{"mac": "77CB8338"}` | Unpair a sensor from the bridge |
+| `/api/sensors/assign` | POST | `{"mac": "<SENSOR_ID>", "role": "door"}` | Use a sensor for `door`, `car` or `none` |
+| `/api/sensors/remove` | POST | `{"mac": "<SENSOR_ID>"}` | Unpair a sensor from the bridge |
 | `/api/bridge/restart` | POST | — | Restart the Wyze bridge now |
 | `/api/bridge` | POST | `{"watchdog": true}` | Turn bridge auto-reconnect on or off |
 | `/api/sensor` | POST | `{"state": "open"}` or `{"contact": false}` | Ground-truth door state |
@@ -823,6 +903,16 @@ Every endpoint except `/api/auth/status`, `/api/auth/setup`, `/api/auth/login` a
 * **Power.** Use a supply rated for at least 2.5 A to avoid brownouts during transmissions.
 
 ---
+
+## Pi Mounting Guide (Power, Wi-Fi &amp; RF Range)
+
+* **Power:** Use a reliable 5 V 2.5 A+ Raspberry Pi power supply plugged into an always-on outlet (avoid switched ceiling light outlets that lose power when the garage light turns off).
+* **Wi-Fi reception:** Garages often have insulated walls or metal doors that attenuate 5 GHz Wi-Fi. Mount the Pi high on an interior wall or near the ceiling motor, prefer 2.4 GHz if signal is weak, and disable Wi-Fi power saving (`sudo iw wlan0 set power_save off`).
+* **RF range:** Keep the CC1101's 315 MHz (or 390 MHz) SMA antenna vertical and away from metal garage door tracks, steel beams, and USB 3.0 cables. Hold the Pi **1–2 feet** from the opener's hanging antenna wire during initial pairing.
+
+## Legacy / Reference Files
+
+* `Garage_Door_Opener/Garage_Door_Opener.ino` and `Macros for decoding wav File.xlsm` are preserved from the original 2021 Arduino / `.wav` signal-analysis repository for historical reference. They are not used by Halo's Raspberry Pi Python runtime.
 
 ## License
 

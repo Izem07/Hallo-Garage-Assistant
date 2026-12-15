@@ -202,7 +202,19 @@ class CC1101:
     # Mode A: FIFO Packet Mode (no extra wires needed)
     # ------------------------------------------------------------------
 
-    def setup_security_plus_315mhz(self, packet_len: int = 50):
+    def set_frequency(self, freq_mhz: float = 315.0):
+        """Program carrier frequency registers (26 MHz crystal) and calibrate."""
+        if self.is_mock:
+            return
+        freq_word = round((float(freq_mhz) * 1e6 / 26e6) * 65536)
+        self.strobe(STROBE_SIDLE)
+        self.write_reg(REG_FREQ2, (freq_word >> 16) & 0xFF)
+        self.write_reg(REG_FREQ1, (freq_word >> 8) & 0xFF)
+        self.write_reg(REG_FREQ0, freq_word & 0xFF)
+        self.strobe(STROBE_SCAL)
+        time.sleep(0.002)
+
+    def setup_security_plus_315mhz(self, packet_len: int = 50, freq_mhz: float = 315.0):
         """
         Configure CC1101 for Security+ 1.0 OOK FIFO mode.
 
@@ -216,6 +228,7 @@ class CC1101:
         self.reset()
         self.strobe(STROBE_SIDLE)
 
+        freq_word = round((float(freq_mhz) * 1e6 / 26e6) * 65536)
         config = {
             REG_IOCFG2:   0x29,  # GDO2: Chip RDYn
             REG_IOCFG0:   0x06,  # GDO0: sync / packet done assertion
@@ -225,10 +238,10 @@ class CC1101:
             REG_PKTCTRL0: 0x00,  # Fixed length, FIFO mode, no whitening, no CRC
             REG_FSCTRL1:  0x06,
             REG_FSCTRL0:  0x00,
-            # 315.000 MHz with 26 MHz crystal: FREQ = round(315e6/26e6 * 65536) = 0x0C1D91
-            REG_FREQ2:    0x0C,
-            REG_FREQ1:    0x1D,
-            REG_FREQ0:    0x91,
+            # Carrier frequency with 26 MHz crystal (315.0 MHz -> 0x0C1D91, 390.0 MHz -> 0x0F0000)
+            REG_FREQ2:    (freq_word >> 16) & 0xFF,
+            REG_FREQ1:    (freq_word >> 8) & 0xFF,
+            REG_FREQ0:    freq_word & 0xFF,
             # Baud rate 2000: DRATE_E=6, DRATE_M=67 → 2002.24 baud (0.11% error)
             REG_MDMCFG4:  0xC6,  # CHANBW=100kHz, DRATE_E=6
             REG_MDMCFG3:  0x43,  # DRATE_M=67
@@ -357,14 +370,14 @@ class CC1101:
     # Mode B: Async Transparent Mode via GDO0 + pigpio (recommended)
     # ------------------------------------------------------------------
 
-    def setup_async_ook_315mhz(self):
+    def setup_async_ook_315mhz(self, freq_mhz: float = 315.0):
         """
         Configure CC1101 for asynchronous serial (transparent) OOK mode.
 
         In this mode:
           - PKTCTRL0 bits[5:4] = 11 → Asynchronous serial mode
           - GDO0 becomes a serial data INPUT from the Pi
-          - The CC1101 simply keys the 315 MHz carrier on/off based on GDO0
+          - The CC1101 simply keys the carrier on/off based on GDO0
           - No FIFO, no preamble, no sync word, no framing overhead
           - Pi must drive GDO0 GPIO with hardware-timed pulses (pigpio waveforms)
 
@@ -374,14 +387,15 @@ class CC1101:
         self.reset()
         self.strobe(STROBE_SIDLE)
 
+        freq_word = round((float(freq_mhz) * 1e6 / 26e6) * 65536)
         config = {
             # GDO0 = serial data input in async TX mode (0x2D = CLK_XOSC/192, doesn't matter)
             REG_IOCFG0:   0x2D,
             REG_FSCTRL1:  0x06,
             REG_FSCTRL0:  0x00,
-            REG_FREQ2:    0x0C,
-            REG_FREQ1:    0x1D,
-            REG_FREQ0:    0x91,
+            REG_FREQ2:    (freq_word >> 16) & 0xFF,
+            REG_FREQ1:    (freq_word >> 8) & 0xFF,
+            REG_FREQ0:    freq_word & 0xFF,
             REG_MDMCFG4:  0xC6,
             REG_MDMCFG3:  0x43,
             REG_MDMCFG2:  0x30,  # ASK/OOK

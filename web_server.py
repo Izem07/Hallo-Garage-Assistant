@@ -40,7 +40,7 @@ from urllib.parse import urlparse, parse_qs
 
 from cc1101 import CC1101, RadioError
 from security_plus import generate_burst_bytes, generate_burst_bits
-from remote_manager import RemoteManager
+from remote_manager import RemoteManager, LEARN_BUTTON_PROFILES, get_learn_button_profile
 from auth import AuthStore, AuthError
 
 logger = logging.getLogger("Halo")
@@ -137,8 +137,9 @@ door_info = {
                "signal_strength": None, "last_seen": None, "connected": False},
     # Car presence, estimated from a motion sensor in the bay + door cycles
     "car": {"state": "unknown", "source": None, "reason": "", "updated_at": None},
-    "motion": {"name": "Car Bay Motion", "mac": None, "active": False, "last_motion": None, "battery": None,
-               "signal_strength": None, "connected": False},
+    "motion": {"name": "Car Bay Motion", "mac": None, "active": False, "last_motion": None, "last_seen": None,
+               "active_since": None, "stale_cleared": False, "battery": None, "signal_strength": None,
+               "connected": False},
     "updated_at": _now_iso(),
 }
 hw_info = {"part_number": "0x00", "version": "0x00", "state": "0x00"}
@@ -184,11 +185,13 @@ def load_door_state():
             door_info["locked"] = saved.get("locked", False)
             if saved.get("car") in ("present", "away"):
                 door_info["car"].update(state=saved["car"], source="saved", reason="Restored after restart")
-            # Last thing the contact sensor said (Wyze only reports when the door moves). Not "connected"
-            # until it reports again, so auto-close still waits for a live confirmation.
+            # Last thing the contact & motion sensors reported. Not "connected" until they report again.
             for k, v in (saved.get("sensor") or {}).items():
                 if k in ("state", "battery", "signal_strength", "last_seen") and v is not None:
                     door_info["sensor"][k] = v
+            for k, v in (saved.get("motion") or {}).items():
+                if k in ("last_motion", "last_seen", "battery", "signal_strength") and v is not None:
+                    door_info["motion"][k] = v
             return
         except Exception as e:
             logger.warning(f"Could not load state from {sf}: {e}")
@@ -203,6 +206,7 @@ def save_door_state():
         "locked": door_info["locked"],
         "car": door_info["car"]["state"],
         "sensor": {k: door_info["sensor"][k] for k in ("state", "battery", "signal_strength", "last_seen")},
+        "motion": {k: door_info["motion"][k] for k in ("last_motion", "last_seen", "battery", "signal_strength")},
         "updatedAt": _now_iso(),
     }, indent=2)
     for sf in (STATE_FILE, DOCKER_STATE_FILE):
@@ -390,8 +394,9 @@ def ingest_sensor(data: dict, source: str):
         s["state"] = "open" if is_open else "closed"
         if data.get("battery") is not None:
             s["battery"] = data["battery"]
-        if data.get("signal_strength") is not None:
-            s["signal_strength"] = data["signal_strength"]
+        sig = data.get("signal_strength") if data.get("signal_strength") is not None else data.get("linkquality")
+        if sig is not None:
+            s["signal_strength"] = sig
         s["last_seen"] = _now_iso()
         s["connected"] = True
     set_door_state(is_open)
@@ -406,10 +411,15 @@ MOTION_OFF = {"0", "false", "off", "closed", "close", "inactive", "clear", "none
 
 
 def parse_motion_payload(data):
-    """Wyze/Zigbee/HA style motion payloads. True = motion, False = clear, None = unrecognized."""
-    for key in ("motion", "occupancy", "state"):
+    """Wyze/Zigbee/HA style motion & mmWave presence payloads. True = active, False = clear, None = unrecognized."""
+    if not isinstance(data, dict):
+        return None
+    for key in ("motion", "occupancy", "presence", "state"):
         if key in data:
-            v = str(data[key]).strip().lower()
+            val = data[key]
+            if isinstance(val, bool):
+                return val
+            v = str(val).strip().lower()
             if v in MOTION_ON:
                 return True
             if v in MOTION_OFF:
@@ -420,32 +430,69 @@ def parse_motion_payload(data):
 # Motion history for the car estimator (epoch seconds of motion starts)
 _motion_times = deque(maxlen=500)
 _motion_clears = deque(maxlen=500)   # when the sensor went back to "no motion"
+_last_motion_ts = 0.0                # epoch seconds of latest active=True heartbeat
+MOTION_CFG = {"max_hold_sec": 600}   # auto-clear wedged occupancy after N seconds without update (0 = off)
 CAR_PRE_SEC = 120      # motion this long before the door opened -> someone was inside
 CAR_POST_SKIP = 5      # ignore motion right after closing (door panels settling)
 CAR_POST_SEC = 120     # motion this long after the door closed -> someone got out
 
 
+def check_motion_staleness(now: float = None) -> bool:
+    """Clear active motion if a sensor missed its clear packet past max_hold_sec."""
+    max_hold = float(MOTION_CFG.get("max_hold_sec", 600) or 0)
+    if max_hold <= 0:
+        return False
+    now = now or time.time()
+    cleared_name = None
+    with state_lock:
+        m = door_info["motion"]
+        if m["active"] and _last_motion_ts > 0 and (now - _last_motion_ts) >= max_hold:
+            m["active"] = False
+            m["active_since"] = None
+            m["stale_cleared"] = True
+            _motion_clears.append(now)
+            cleared_name = m["name"]
+    if cleared_name:
+        add_log("Sensor", f"{cleared_name}: cleared after {int(max_hold)} s without update (missed clear)", True)
+        return True
+    return False
+
+
 def ingest_motion(data: dict, source: str):
+    global _last_motion_ts
     active = parse_motion_payload(data)
     if active is None:
         return None
     now = time.time()
+    now_iso = _now_iso()
     with state_lock:
         m = door_info["motion"]
         was = m["active"]
+        was_connected = m["connected"]
         m["mac"] = data.get("mac") or m.get("mac") or source
         m["active"] = active
         m["connected"] = True
+        m["last_seen"] = now_iso
+        m["stale_cleared"] = False
         if data.get("battery") is not None:
             m["battery"] = data["battery"]
-        if data.get("signal_strength") is not None:
-            m["signal_strength"] = data["signal_strength"]
+        sig = data.get("signal_strength") if data.get("signal_strength") is not None else data.get("linkquality")
+        if sig is not None:
+            m["signal_strength"] = sig
+        if data.get("illumination") is not None:
+            m["illumination"] = data["illumination"]
         if active:
-            m["last_motion"] = _now_iso()
+            m["last_motion"] = now_iso
+            if not was:
+                m["active_since"] = now_iso
+            _last_motion_ts = now
             _motion_times.append(now)
-        elif was:
-            _motion_clears.append(now)
-    if active != was:
+        else:
+            m["active_since"] = None
+            if was:
+                _motion_clears.append(now)
+        save_door_state()
+    if active != was or not was_connected:
         notify_change()
     return active
 
@@ -903,6 +950,7 @@ def estimate_car(opened: float, closed: float, now: float = None):
         return None                                   # no motion sensor in use
     if DIST["enabled"] and DIST_INFO["status"] == "ok":
         return None                                   # the distance sensors know for sure
+    check_motion_staleness(now)
     end = min(now or time.time(), closed + CAR_POST_SEC)
     pre = _motion_between(opened - CAR_PRE_SEC, opened - 0.001)
     during = _motion_between(opened, closed)
@@ -927,6 +975,7 @@ def _car_watcher():
         with state_lock:
             closed = door_info["state"] == "CLOSED"
         now = time.time()
+        check_motion_staleness(now)
         if prev_closed != closed and correction_edge(now):  # manual correction, not a real trip
             prev_closed, opened_at = closed, None
             continue
@@ -944,16 +993,17 @@ def _car_watcher():
             pending = None
 
 
-# Every Wyze sensor Halo has heard of: from state messages and the retained
-# Home Assistant discovery configs wyzesense2mqtt publishes for each paired sensor.
+# Every Wyze or Zigbee2MQTT sensor Halo has heard of: from state messages,
+# Home Assistant discovery configs, or zigbee2mqtt/bridge/devices.
 SENSOR_INV = {}
+Z2M_NAME_MAP = {}   # friendly_name (lower) -> normalized ID (e.g. 0X00158D...)
 _inv_lock = threading.Lock()
-MAC_RE = re.compile(r"^[0-9A-F]{8}$")
+MAC_RE = re.compile(r"^(?:[0-9A-F]{8}|0X[0-9A-F]{16}|[A-Z0-9][A-Z0-9 _./-]{1,63})$")
 
 
 def _kind_from_class(cls: str) -> str:
     cls = (cls or "").lower()
-    if any(k in cls for k in ("motion", "occupancy", "presence")):
+    if any(k in cls for k in ("motion", "occupancy", "presence", "mmwave", "snzb-06")):
         return "motion"
     if any(k in cls for k in ("opening", "door", "window", "garage", "contact", "switch")):
         return "contact"
@@ -967,7 +1017,8 @@ def inventory_update(mac: str, **fields):
     with _inv_lock:
         new = mac not in SENSOR_INV
         e = SENSOR_INV.setdefault(mac, {"mac": mac, "name": None, "kind": "unknown", "battery": None,
-                                        "signal_strength": None, "last_seen": None, "found_at": time.time()})
+                                        "signal_strength": None, "last_seen": None, "found_at": time.time(),
+                                        "source": "wyze", "model": None})
         for k, v in fields.items():
             if v is None:
                 continue
@@ -975,7 +1026,7 @@ def inventory_update(mac: str, **fields):
                 continue
             e[k] = v
     if new:
-        add_log("Sensor", f"Found {fields.get('kind', 'new')} sensor {mac}", True)
+        add_log("Sensor", f"Found {fields.get('kind', 'new')} sensor {fields.get('name') or mac}", True)
     else:
         notify_change()
 
@@ -1017,19 +1068,69 @@ def ingest_discovery(topic: str, raw: str):
     inventory_update(mac, name=name, kind=kind)
 
 
+def _z2m_root():
+    cfg = CTX["remote_mgr"].config.get("mqtt", {}) if CTX["remote_mgr"] else {}
+    return str(cfg.get("z2m_topic", "zigbee2mqtt/#")).split("/")[0] or "zigbee2mqtt"
+
+
+def ingest_z2m_devices(raw: str):
+    """Parse zigbee2mqtt/bridge/devices to discover Z2M contact & mmWave presence sensors (e.g. SNZB-06P)."""
+    try:
+        devices = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(devices, list):
+        return
+    count = 0
+    for dev in devices:
+        if not isinstance(dev, dict) or dev.get("type") == "Coordinator":
+            continue
+        ieee = _norm_mac(dev.get("ieee_address"))
+        fname = str(dev.get("friendly_name") or "").strip()
+        if not ieee:
+            continue
+        count += 1
+        if fname:
+            Z2M_NAME_MAP[fname.lower()] = ieee
+        defn = dev.get("definition") or {}
+        model = defn.get("model") or dev.get("model_id") or ""
+        desc = defn.get("description") or ""
+        exposes_str = json.dumps(defn.get("exposes") or []).lower()
+        kind = "unknown"
+        if "occupancy" in exposes_str or "presence" in exposes_str or "snzb-06" in str(model).lower():
+            kind = "motion"
+        elif "contact" in exposes_str:
+            kind = "contact"
+        else:
+            kind = _kind_from_class(f"{model} {desc}")
+        inventory_update(ieee, name=fname or ieee, kind=kind, source="zigbee2mqtt", model=model or None)
+    BRIDGE_INFO["z2m"]["devices"] = count
+    notify_change()
+
+
 def route_sensor(data: dict, topic_mac: str, source: str):
-    """Send a sensor message to the right handler by MAC (door contact vs. car motion)."""
-    mac = _norm_mac(data.get("mac") or (topic_mac if topic_mac and MAC_RE.match(topic_mac.upper()) else None))
+    """Send a sensor message to the right handler by MAC / Zigbee ID (door contact vs. car motion/presence)."""
+    raw_id = data.get("mac") or (Z2M_NAME_MAP.get(topic_mac.lower()) if topic_mac else None) or topic_mac
+    mac = _norm_mac(raw_id if raw_id and MAC_RE.match(str(raw_id).strip().upper()) else None)
     if mac:
         data["mac"] = mac
     cls = str(data.get("device_class", data.get("type", ""))).lower()
+    inferred_kind = _kind_from_class(cls)
+    if inferred_kind == "unknown":
+        if any(k in data for k in ("motion", "occupancy", "presence")):
+            inferred_kind = "motion"
+        elif "contact" in data:
+            inferred_kind = "contact"
+    sig = data.get("signal_strength") if data.get("signal_strength") is not None else data.get("linkquality")
+    src_kind = "zigbee2mqtt" if source == "Zigbee2MQTT" else "wyze"
     if mac and MAC_RE.match(mac):
-        inventory_update(mac, kind=_kind_from_class(cls), battery=data.get("battery"),
-                         signal_strength=data.get("signal_strength"), last_seen=_now_iso(),
-                         name=data.get("name"))
+        inventory_update(mac, kind=inferred_kind, battery=data.get("battery"),
+                         signal_strength=sig, last_seen=_now_iso(),
+                         name=data.get("name") or (topic_mac if source == "Zigbee2MQTT" else None),
+                         source=src_kind if source == "Zigbee2MQTT" else None)
     if SENSORS["car"] and mac == SENSORS["car"]:
         return "motion", ingest_motion(data, source)
-    if not SENSORS["car"] and ("motion" in cls or "occupancy" in cls or "motion" in data or "occupancy" in data):
+    if not SENSORS["car"] and ("motion" in cls or "occupancy" in cls or "presence" in cls or "motion" in data or "occupancy" in data):
         return "motion", ingest_motion(data, source)
     if SENSORS["door"] and mac and mac != SENSORS["door"]:
         logger.debug(f"[Sensor] Ignoring unknown sensor {mac}")
@@ -1038,10 +1139,10 @@ def route_sensor(data: dict, topic_mac: str, source: str):
 
 
 def assign_sensor(mac: str, role: str):
-    """Make a sensor the garage door contact ('door') or the car-bay motion sensor ('car'), or neither."""
+    """Make a sensor the garage door contact ('door') or the car-bay motion/presence sensor ('car'), or neither."""
     mac = _norm_mac(mac)
     if role not in ("door", "car", "none") or not mac or not MAC_RE.match(mac):
-        raise ValueError("Send {'mac': '8 hex characters', 'role': 'door'|'car'|'none'}")
+        raise ValueError("Send {'mac': '<sensor ID>', 'role': 'door'|'car'|'none'}")
     with state_lock:
         for r in ("door", "car"):
             if SENSORS[r] == mac:
@@ -1069,13 +1170,15 @@ def _ws_roots():
 def start_pairing(seconds: int = 60):
     client = _mqtt["client"]
     if not client or not _mqtt["connected"]:
-        raise RuntimeError("Not connected to the MQTT broker, so the Wyze bridge can't be reached")
+        raise RuntimeError("Not connected to the MQTT broker, so the Wyze / Zigbee2MQTT bridge can't be reached")
     for root in _ws_roots():
         client.publish(f"{root}/scan", "", qos=1)                         # wyzesense2mqtt 1.x-3.x
     for dmac in BRIDGE_INFO["dongles"]:
         client.publish(f"ws2m/dongle/{dmac}/scan", "scan", qos=1)         # wyzesense2mqtt 4.x
+    z2m = _z2m_root()
+    client.publish(f"{z2m}/bridge/request/permit_join", json.dumps({"value": True, "time": seconds}), qos=1)
     PAIRING["until"] = time.time() + seconds
-    add_log("Sensor", "Pairing mode: press the reset button on the new sensor", True)
+    add_log("Sensor", "Pairing mode: press the reset/pair button on the new sensor", True)
 
 
 def unpair_sensor(mac: str):
@@ -1083,10 +1186,17 @@ def unpair_sensor(mac: str):
     client = _mqtt["client"]
     if not client or not _mqtt["connected"]:
         raise RuntimeError("Not connected to the MQTT broker")
-    for root in _ws_roots():
-        client.publish(f"{root}/remove", mac, qos=1)
-    for dmac in BRIDGE_INFO["dongles"]:
-        client.publish(f"ws2m/dongle/{dmac}/remove", mac, qos=1)
+    with _inv_lock:
+        inv_entry = dict(SENSOR_INV.get(mac) or {})
+    if inv_entry.get("source") == "zigbee2mqtt":
+        z2m = _z2m_root()
+        target = inv_entry.get("name") or mac.lower()
+        client.publish(f"{z2m}/bridge/request/device/remove", json.dumps({"id": target}), qos=1)
+    else:
+        for root in _ws_roots():
+            client.publish(f"{root}/remove", mac, qos=1)
+        for dmac in BRIDGE_INFO["dongles"]:
+            client.publish(f"ws2m/dongle/{dmac}/remove", mac, qos=1)
     for r in ("door", "car"):
         if SENSORS[r] == mac:
             assign_sensor(mac, "none")
@@ -1094,7 +1204,7 @@ def unpair_sensor(mac: str):
     add_log("Sensor", f"Removed sensor {mac}", True)
 
 
-# ── Wyze bridge watchdog ───────────────────────────────────────────────────────
+# ── Wyze & Zigbee2MQTT bridge state ────────────────────────────────────────────
 # wyzesense2mqtt 1.x has no online/offline signal, so Halo checks the two things
 # that actually break: is the USB bridge plugged in, and is the container running?
 # If the bridge is replugged or the container stops, Halo restarts it. Sensors
@@ -1102,7 +1212,8 @@ def unpair_sensor(mac: str):
 BRIDGE = {"watchdog": True, "container": "wyzesense2mqtt", "usb_id": "1a86:e024",
           "sysfs": "/sys/bus/usb/devices", "restart_command": None, "status_command": None}
 BRIDGE_INFO = {"status": "unknown", "usb": None, "service": None, "dongles": {}, "restarts": 0,
-               "last_restart": None, "error": None, "next_retry": None}
+               "last_restart": None, "error": None, "next_retry": None,
+               "z2m": {"status": "unknown", "devices": 0}}
 _BACKOFF = (30, 60, 120, 300, 900)
 
 
@@ -1313,7 +1424,7 @@ def _auto_close_worker():
             blocked = "Needs the door contact sensor to confirm the door is open"
         elif state != "OPEN":
             blocked = "Door is moving"
-        elif _motion_between(now - AUTO_CLOSE["motion_hold_seconds"], now):
+        elif (not check_motion_staleness(now)) and (door_info["motion"]["active"] or _motion_between(now - AUTO_CLOSE["motion_hold_seconds"], now)):
             blocked = "Motion in the garage, trying again shortly"
         if blocked:
             if blocked != AC["blocked"]:
@@ -1369,12 +1480,15 @@ class LockedError(Exception):
 def transmit(rolling: int, fixed: int, repeats: int, delay: float = 0.002):
     """Send one Security+ 1.0 press (N bursts) in the configured TX mode."""
     radio = CTX["radio"]
+    freq_mhz = float(CTX["remote_mgr"].config.get("frequency_mhz", 315.0)) if CTX.get("remote_mgr") else 315.0
     with radio_lock:
         if not radio.is_mock and radio.verified is False:
             radio.verify()                              # maybe it was just fixed (wiring, power)
             if not radio.verified:
                 notify_change()
                 raise RadioError(radio.problem or "The CC1101 isn't working")
+        if abs(freq_mhz - 315.0) > 0.1 and hasattr(radio, "set_frequency"):
+            radio.set_frequency(freq_mhz)
         if CTX["tx_mode"] == "async":
             bits = generate_burst_bits(rolling, fixed)
             radio.transmit_security_plus_async([bits] * repeats, gdo0_gpio=CTX["gdo0"], inter_burst_delay=delay)
@@ -1576,7 +1690,7 @@ def _mqtt_command(kind: str, payload: str):
 
 
 def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesense2mqtt/#",
-                      base_topic="halo/garage", username=None, password=None):
+                      z2m_topic="zigbee2mqtt/#", base_topic="halo/garage", username=None, password=None):
     """Connect to the local broker. Works with paho-mqtt v1 and v2."""
     try:
         import paho.mqtt.client as mqtt
@@ -1586,15 +1700,18 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
     base = base_topic.rstrip("/")
     avail = base.split("/")[0] + "/status"
     _mqtt["base"] = base
-    sensor_topics = (topic, "ws2m/sensor/#", "wyzesense/#", "home/garage/#")
+    z2m_root = (z2m_topic or "zigbee2mqtt/#").split("/")[0] or "zigbee2mqtt"
+    sensor_topics = tuple(t for t in (topic, z2m_topic, "ws2m/sensor/#", "wyzesense/#", "home/garage/#") if t)
 
     def on_connect(client, *args, **kwargs):
         rc = args[2] if len(args) > 2 else 0
         if rc != 0:
             logger.warning(f"[MQTT] Broker refused connection (rc={rc})")
             return
+        reconnected = _mqtt.get("had_connect", False)
         _mqtt["connected"] = True
-        logger.info(f"[MQTT] Connected to {broker_host}:{broker_port}")
+        _mqtt["had_connect"] = True
+        logger.info(f"[MQTT] {'Reconnected' if reconnected else 'Connected'} to {broker_host}:{broker_port}")
         for t in sensor_topics:
             client.subscribe(t)
         client.subscribe(f"{base}/+/set", qos=1)
@@ -1604,10 +1721,13 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
         client.publish(avail, "online", qos=1, retain=True)
         _ha_discovery(client, base, avail)
         _mqtt_publish_state()
+        if reconnected:
+            add_log("MQTT", "Reconnected to MQTT broker", True)
 
     def on_disconnect(client, *args, **kwargs):
         if _mqtt["connected"]:
             logger.warning("[MQTT] Lost broker; retrying every 1-5 s")
+            add_log("MQTT", "Lost connection to MQTT broker; reconnecting…", False)
         _mqtt["connected"] = False
 
     def on_message(client, userdata, msg):
@@ -1623,6 +1743,18 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
             if msg.topic.startswith("ws2m/dongle/") and msg.topic.endswith("/status"):
                 BRIDGE_INFO["dongles"][msg.topic.split("/")[2]] = raw.lower()
                 return notify_change()
+            if msg.topic.startswith(z2m_root + "/bridge/"):
+                sub = msg.topic[len(z2m_root) + len("/bridge/"):]
+                if sub == "state":
+                    try:
+                        st = json.loads(raw).get("state", raw) if raw.startswith("{") else raw
+                    except ValueError:
+                        st = raw
+                    BRIDGE_INFO["z2m"]["status"] = str(st).strip().lower()
+                    notify_change()
+                elif sub == "devices":
+                    ingest_z2m_devices(raw)
+                return
             if msg.topic.rsplit("/", 1)[-1] in ("scan", "remove", "reload"):
                 return                                   # our own pairing commands echoed back
             try:
@@ -1635,7 +1767,9 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
                     data = {"state": raw}
             if not isinstance(data, dict):
                 data = {"state": data}
-            route_sensor(data, msg.topic.rsplit("/", 1)[-1], source="MQTT")
+            is_z2m = msg.topic.startswith(z2m_root + "/")
+            dev_key = msg.topic[len(z2m_root) + 1:].split("/")[0] if is_z2m else msg.topic.rsplit("/", 1)[-1]
+            route_sensor(data, dev_key, source="Zigbee2MQTT" if is_z2m else "MQTT")
         except Exception as e:
             logger.error(f"[MQTT] Error processing message: {e}")
 
@@ -1668,7 +1802,7 @@ def start_mqtt_client(broker_host="127.0.0.1", broker_port=1883, topic="wyzesens
 # Notification icon for ntfy on Android (iPhone always shows the ntfy app's icon).
 # Must be a public address so it also works away from home: the Halo icon in the
 # project's public GitHub repository.
-DEFAULT_ICON_URL = "https://raw.githubusercontent.com/Izem07/Garage-Door-Opener-Cloner/main/web/icon-192.png"
+DEFAULT_ICON_URL = "https://raw.githubusercontent.com/Izem07/Hallo-Garage-Assistant/main/web/icon-192.png"
 NOTIFY = {"enabled": False, "server": "https://ntfy.sh", "topic": None,
           "left_open_minutes": 10, "app_url": None,
           "on_open": True, "on_close": True, "icon_url": DEFAULT_ICON_URL}
@@ -2438,7 +2572,8 @@ GUEST_GET = {"/api/status", "/api/events", "/api/logs", "/api/push/key"}
 GUEST_POST = {"/api/toggle", "/api/open", "/api/close", "/api/light", "/api/auto-close/hold",
               "/api/push/subscribe", "/api/push/unsubscribe"}
 ACTION_LINK_PATHS = {"/api/close", "/api/auto-close/hold"}        # alert buttons (signed links)
-AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
+AUTH_OPEN = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout",
+             "/api/auth/passkey/login/options", "/api/auth/passkey/login/verify"}
 COOKIE_TLS, COOKIE_PLAIN = "__Host-halo", "halo_session"
 _own_ips = {"ips": set(), "at": 0.0}
 
@@ -2553,8 +2688,40 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     # ── who is asking ────────────────────────────────────────────────────────
+    def _public_domain(self) -> str:
+        cfg = CTX["remote_mgr"].config if CTX.get("remote_mgr") else {}
+        dom = str(cfg.get("public_domain") or "").strip().lower()
+        dom = re.sub(r"^https?://", "", dom).split("/")[0].split(":")[0]
+        return dom
+
+    def _host_parts(self):
+        raw = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",")[0].strip()
+        host_only = raw.split(":")[0].lower() if raw else ""
+        return host_only, raw
+
+    def _is_public_proxy(self) -> bool:
+        pub = self._public_domain()
+        if not pub:
+            return False
+        host_only, _ = self._host_parts()
+        return host_only == pub
+
     def _tls(self) -> bool:
-        return isinstance(self.connection, ssl.SSLSocket)
+        if isinstance(self.connection, ssl.SSLSocket):
+            return True
+        if self._is_public_proxy():
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            return proto == "https"
+        return False
+
+    def _webauthn_rp(self):
+        host_only, full_host = self._host_parts()
+        rp_id = self._public_domain() or host_only or "localhost"
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if proto not in ("http", "https"):
+            proto = "https" if self._tls() else "http"
+        origin = f"{proto}://{full_host or rp_id}"
+        return rp_id, origin
 
     def _session_token(self):
         raw = self.headers.get("Cookie") or ""
@@ -2566,8 +2733,9 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         return None
 
     def _network_ok(self) -> bool:
-        """Halo answers only the home network and Tailscale. Public tunnels (Tailscale Funnel,
-        Cloudflare Tunnel) and the open internet get nothing, not even the sign-in page."""
+        """Halo answers only the home network and Tailscale (plus configured public_domain reverse proxy)."""
+        if self._is_public_proxy():
+            return True
         return private_or_tailscale(self.client_address[0]) and not self._via_tunnel()
 
     def _refuse_network(self):
@@ -2669,6 +2837,11 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
             "/api/auth/guest": self.handle_auth_guest,
             "/api/auth/token": self.handle_auth_token,
             "/api/auth/token/regenerate": self.handle_auth_token_regenerate,
+            "/api/auth/passkey/register/options": self.handle_passkey_register_options,
+            "/api/auth/passkey/register/verify": self.handle_passkey_register_verify,
+            "/api/auth/passkey/login/options": self.handle_passkey_login_options,
+            "/api/auth/passkey/login/verify": self.handle_passkey_login_verify,
+            "/api/auth/passkey/delete": self.handle_passkey_delete,
         }.get(path)
         if auth_route:
             if path not in AUTH_OPEN and self.role != "admin":
@@ -2830,6 +3003,44 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
         t = get_auth().regenerate_integration_token()
         add_log("Sign-in", "Integration token replaced", True)
         self.send_json({"success": True, "token": t})
+
+    def handle_passkey_register_options(self, data: dict):
+        rp_id, _ = self._webauthn_rp()
+        opts = get_auth().passkey_register_options(rp_id=rp_id)
+        self.send_json({"success": True, "options": opts})
+
+    def handle_passkey_register_verify(self, data: dict):
+        rp_id, origin = self._webauthn_rp()
+        cred = data.get("credential") or data
+        pk = get_auth().passkey_register_verify(cred, expected_rp_id=rp_id, expected_origin=origin,
+                                                device=self._device(data))
+        add_log("Sign-in", f"Passkey added on {pk['device']}", True)
+        self.send_json({"success": True, "passkey": pk, "passkeys": get_auth().passkey_list()})
+
+    def handle_passkey_login_options(self, data: dict):
+        rp_id, _ = self._webauthn_rp()
+        opts = get_auth().passkey_login_options(rp_id=rp_id)
+        self.send_json({"success": True, "options": opts})
+
+    def handle_passkey_login_verify(self, data: dict):
+        rp_id, origin = self._webauthn_rp()
+        who = self.client_address[0]
+        cred = data.get("credential") or data
+        try:
+            token = get_auth().passkey_login_verify(cred, expected_rp_id=rp_id, expected_origin=origin,
+                                                    client=who, device=self._device(data))
+        except AuthError as e:
+            if e.code in ("wrong_pin", "locked", "unknown_passkey", "webauthn_failed"):
+                add_log("Sign-in", f"Passkey sign-in failed from {who}", False)
+            raise
+        add_log("Sign-in", f"Admin signed in with passkey on {self._device(data)}", True)
+        self.send_json({"success": True, "role": "admin"}, headers=self._cookie(token))
+
+    def handle_passkey_delete(self, data: dict):
+        cred_id = str(data.get("id") or "")
+        get_auth().passkey_delete(cred_id)
+        add_log("Sign-in", "Passkey removed", True)
+        self.send_json({"success": True, "passkeys": get_auth().passkey_list()})
 
     # Server-Sent Events: push full status on every change, heartbeat otherwise
     def handle_events(self):
@@ -3011,6 +3222,23 @@ class HaloRequestHandler(BaseHTTPRequestHandler):
                 set_timezone(str(data["timezone"]))
             except ValueError as e:
                 return self.send_json({"success": False, "error": str(e)}, 400)
+            notify_change()
+        if "learn_button_color" in data:
+            color = str(data["learn_button_color"]).strip().lower()
+            if color not in LEARN_BUTTON_PROFILES:
+                return self.send_json({"success": False, "error": "Unsupported Learn button color"}, 400)
+            profile = get_learn_button_profile(color)
+            if CTX["remote_mgr"]:
+                CTX["remote_mgr"].update(learn_button_color=color, frequency_mhz=profile["frequency_mhz"])
+            if CTX.get("radio") and hasattr(CTX["radio"], "set_frequency"):
+                with radio_lock:
+                    CTX["radio"].set_frequency(profile["frequency_mhz"])
+            add_log("Remote", f"Opener set to {profile['label']} ({profile['frequency_mhz']} MHz)", True)
+            notify_change()
+        if "door_color" in data:
+            dc = str(data["door_color"] or "default").strip()[:24]
+            if CTX["remote_mgr"]:
+                CTX["remote_mgr"].update(door_color=dc)
             notify_change()
         self.send_json({"success": True, "timezone": tz_public()})
 
@@ -3286,8 +3514,12 @@ def build_status(remote_mgr: RemoteManager, radio: CC1101) -> dict:
         "server": {"pid": os.getpid(), "started_at": STARTED_AT, "uptime_s": int(time.monotonic() - _STARTED_MONO)},
         "app_build": _app_build(),
         "name": cfg.get("name", "Virtual Remote"),
+        "learn_button_color": cfg.get("learn_button_color", "purple"),
+        "learn_button_profile": get_learn_button_profile(cfg.get("learn_button_color", "purple")),
+        "learn_button_profiles": LEARN_BUTTON_PROFILES,
+        "door_color": cfg.get("door_color", "default"),
         "frequency_mhz": cfg.get("frequency_mhz", 315.0),
-        "protocol": "Security+ 1.0",
+        "protocol": get_learn_button_profile(cfg.get("learn_button_color", "purple"))["protocol"],
         "fixed_code": fixed,
         "fixed_code_hex": f"0x{fixed:X}",
         "rolling_code": rolling,
@@ -3766,6 +3998,9 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
     CAR_PRE_SEC = float(cd.get("before_open_sec", CAR_PRE_SEC))
     CAR_POST_SEC = float(cd.get("after_close_sec", CAR_POST_SEC))
     CAR_POST_SKIP = float(cd.get("ignore_after_close_sec", CAR_POST_SKIP))
+    m_cfg = remote_mgr.config.get("motion", {})
+    if "max_hold_sec" in m_cfg:
+        MOTION_CFG["max_hold_sec"] = float(m_cfg["max_hold_sec"])
     threading.Thread(target=_car_watcher, daemon=True).start()
     if door_info["light_on"]:
         set_light(True)                       # re-arm auto-off after a restart
@@ -3782,6 +4017,7 @@ def run_server(host: str = "0.0.0.0", port: int = 8080, config_path: str = None,
             broker_host=mqtt_cfg.get("broker", "127.0.0.1"),
             broker_port=int(mqtt_cfg.get("port", 1883)),
             topic=mqtt_cfg.get("topic", "wyzesense2mqtt/#"),
+            z2m_topic=mqtt_cfg.get("z2m_topic", "zigbee2mqtt/#"),
             base_topic=mqtt_cfg.get("base_topic", "halo/garage"),
             username=mqtt_cfg.get("username"),
             password=mqtt_cfg.get("password"),

@@ -1,18 +1,23 @@
 {
     "timezone": "America/New_York",
+    "public_domain": null,
     "name": "Halo Virtual Remote",
+    "learn_button_color": "purple",
     "frequency_mhz": 315.0,
-    "fixed_code": 632995987,
+    "fixed_code": null,
     "rolling_code": 1000,
     "repeats_per_press": 8,
     "step": 2,
-    "sensor_mac": "77CB8338",
+    "sensor_mac": null,
     "sensor_name": "Garage Door Sensor",
-    "car_sensor_mac": "AABB1122",
+    "car_sensor_mac": null,
     "car_sensor_name": "Car Bay Motion",
     "car_detection": {
         "before_open_sec": 120,
         "after_close_sec": 120
+    },
+    "motion": {
+        "max_hold_sec": 600
     },
     "distance_sensor": {
         "enabled": false,
@@ -45,6 +50,7 @@
         "broker": "127.0.0.1",
         "port": 1883,
         "topic": "wyzesense2mqtt/#",
+        "z2m_topic": "zigbee2mqtt/#",
         "base_topic": "halo/garage"
     }
 }

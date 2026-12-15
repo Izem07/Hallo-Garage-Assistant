@@ -14,6 +14,60 @@ DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "remote_config.jso
 MAX_FIXED_CODE = 3**20 - 1  # 3,486,784,400
 MAX_ROLLING_CODE = 2**32 - 1
 
+LEARN_BUTTON_PROFILES: Dict[str, Dict[str, Any]] = {
+    "purple": {
+        "color": "purple",
+        "label": "Purple Learn Button",
+        "years": "2005–2014",
+        "protocol": "Security+ 1.0",
+        "frequency_mhz": 315.0,
+        "supported": True,
+        "notes": "Native 315 MHz Security+ 1.0 rolling code. Fully supported by CC1101.",
+    },
+    "red": {
+        "color": "red",
+        "label": "Red Learn Button",
+        "years": "1997–2005",
+        "protocol": "Security+ 1.0",
+        "frequency_mhz": 390.0,
+        "supported": True,
+        "notes": "390 MHz Security+ 1.0 rolling code. Supported by CC1101 (390/433 MHz antenna recommended for best range).",
+    },
+    "orange": {
+        "color": "orange",
+        "label": "Orange Learn Button",
+        "years": "1997–2005",
+        "protocol": "Security+ 1.0",
+        "frequency_mhz": 390.0,
+        "supported": True,
+        "notes": "390 MHz Security+ 1.0 rolling code. Supported by CC1101 (390/433 MHz antenna recommended for best range).",
+    },
+    "yellow": {
+        "color": "yellow",
+        "label": "Yellow Learn Button",
+        "years": "2011–present",
+        "protocol": "Security+ 2.0",
+        "frequency_mhz": 315.0,
+        "supported": False,
+        "notes": "Uses encrypted Security+ 2.0 (tri-band 310/315/390 MHz). Not supported directly by CC1101; requires a Security+ 2.0 bridge (e.g. ratgdo or wired wall button).",
+    },
+    "green": {
+        "color": "green",
+        "label": "Green Learn Button",
+        "years": "1993–1997",
+        "protocol": "Billion Code",
+        "frequency_mhz": 390.0,
+        "supported": False,
+        "notes": "Legacy 390 MHz Billion Code fixed-frame protocol. Not supported by Halo's Security+ 1.0 encoder.",
+    },
+}
+
+
+def get_learn_button_profile(color: str) -> Dict[str, Any]:
+    """Return protocol and frequency metadata for a Chamberlain/LiftMaster Learn button color."""
+    key = str(color or "purple").strip().lower()
+    return dict(LEARN_BUTTON_PROFILES.get(key, LEARN_BUTTON_PROFILES["purple"]))
+
 
 def generate_handheld_remote_id(button: int = 0) -> int:
     """
@@ -71,13 +125,18 @@ class RemoteManager:
         with self.lock:
             if os.path.exists(self.config_path):
                 cfg = self._read_file()
-                if "fixed_code" not in cfg or "rolling_code" not in cfg:
-                    raise RuntimeError(f"{self.config_path} is missing fixed_code/rolling_code; not overwriting it.")
+                if "rolling_code" not in cfg:
+                    raise RuntimeError(f"{self.config_path} is missing rolling_code; not overwriting it.")
                 before = json.dumps(cfg, sort_keys=True)
+                if cfg.get("fixed_code") is None:
+                    cfg["fixed_code"] = generate_handheld_remote_id(button=0)
                 fixed = int(cfg["fixed_code"])
                 # Enforce id1 != 0 (remote not keypad) and button = 0 (large door button)
                 if (fixed // 9) % 3 == 0 or (fixed % 3) != 0:
                     cfg["fixed_code"] = ((fixed // 27) * 27) + (1 * 9) + (0 * 3) + 0
+                if not cfg.get("learn_button_color"):
+                    freq = float(cfg.get("frequency_mhz", 315.0))
+                    cfg["learn_button_color"] = "red" if abs(freq - 390.0) < 5.0 else "purple"
                 if cfg.get("step", 2) < 2:
                     cfg["step"] = 2
                 if cfg.get("repeats_per_press", 8) < 8:
@@ -91,6 +150,7 @@ class RemoteManager:
             # First run: generate a new unique remote configuration
             cfg = {
                 "name": "Halo Virtual Remote",
+                "learn_button_color": "purple",
                 "frequency_mhz": 315.00,
                 "fixed_code": generate_handheld_remote_id(button=0),
                 "rolling_code": 1000,
