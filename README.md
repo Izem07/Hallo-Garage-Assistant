@@ -641,6 +641,10 @@ The opener's remote is a toggle: the same press opens a closed door. So auto-clo
 
 ## Door Alerts (Notifications)
 
+Halo can notify you when the door opens, closes, or is left open via **Halo Web Push**, **ntfy**, and **Home Assistant Critical Alerts** (with automatic retry backoff and bounce debouncing).
+
+* **Apple Home Notifications:** You can also enable **Status &amp; Notifications → Activity Notifications** on the Garage Door accessory in the Apple **Home** app. Note that Apple Home requires an **Apple TV** or **HomePod** Home Hub for dependable remote/away notifications; combining Apple Home with Halo's own alerts gives reliable coverage everywhere.
+
 Halo can notify your phone when the **garage door** opens, closes, or is left open. Only the door sends alerts: the light, motion sensor and car never do. Alerts go through the free **ntfy** app, so no Apple home hub is needed.
 
 1. Install **ntfy** on your iPhone (App Store) and allow notifications.

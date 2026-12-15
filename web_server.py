@@ -1920,8 +1920,15 @@ def _post_bytes(url: str, data: bytes, headers: dict):
 
 
 def _deliver(url: str, data: bytes, headers: dict):
-    """One ntfy delivery attempt. Returns None on success or an error message."""
-    return _post_bytes(url, data, headers)[1]
+    """ntfy delivery with short retry backoff on transient errors. Returns None on success or an error message."""
+    err = None
+    for attempt, delay in enumerate((0.0, 0.5, 1.0)):
+        if delay:
+            time.sleep(delay)
+        _, err = _post_bytes(url, data, headers)
+        if err is None:
+            return None
+    return err
 
 
 # ── Alert buttons through ntfy (no Tailscale or open port needed) ─────────────
@@ -2448,6 +2455,20 @@ def _by(src: str) -> str:
     return f" using {_SOURCE_PHRASE.get(src, src)}" if src else ""
 
 
+NOTIFY_DEBOUNCE_SEC = 4.0
+_last_alert_sent = {"kind": None, "at": 0.0}
+
+
+def _should_send_door_alert(kind: str, now: float = None) -> bool:
+    """Debounce rapid duplicate open/close alerts from sensor bounces or MQTT reconnects."""
+    now = now or time.time()
+    if _last_alert_sent["kind"] == kind and (now - _last_alert_sent["at"]) < NOTIFY_DEBOUNCE_SEC:
+        return False
+    _last_alert_sent["kind"] = kind
+    _last_alert_sent["at"] = now
+    return True
+
+
 def _door_notifier():
     """Notify on door opened / closed / left open. Never for the light."""
     last_version, prev_closed, opened_at, reminders = None, None, None, 0
@@ -2475,11 +2496,11 @@ def _door_notifier():
             opened_at, reminders = now, 0
             src = _last_door_cmd["source"] if now - _last_door_cmd["at"] < 30 else (
                 "remote or wall button" if sensor_live else None)
-            if NOTIFY["on_open"]:
+            if NOTIFY["on_open"] and _should_send_door_alert("open", now):
                 send_notification("Garage Door Opened",
                                   f"The garage door was opened at {fmt_clock(now)}{_by(src)}.")
         elif not prev_closed and closed:
-            if NOTIFY["on_close"]:
+            if NOTIFY["on_close"] and _should_send_door_alert("close", now):
                 how_long = f" It was open for {_fmt_minutes(now - opened_at)}." if opened_at else ""
                 auto = _last_door_cmd["source"] == "Auto-close" and now - _last_door_cmd["at"] < 120
                 if auto:

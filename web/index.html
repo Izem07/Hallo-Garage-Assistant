@@ -635,6 +635,13 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
     <div class="group-f admin-only" id="nTestResult" hidden></div>
     <div class="group-f bad admin-only" id="nError" hidden></div>
     <div class="group-f admin-only" id="nNote">Get a notification when the garage door opens, closes or is left open: from Halo itself (above) and/or the free <b>ntfy</b> app.</div>
+
+    <div class="group-h">Apple Home Notifications</div>
+    <div class="guide-card">
+      <h3>Using Apple Home Alerts Alongside Halo</h3>
+      <p>In the Apple <b>Home</b> app, open <b>Garage Door → Settings (gear) → Status &amp; Notifications</b> and turn on <b>Activity Notifications</b>.</p>
+      <p><b>Home Hub Required Away From Home:</b> Apple Home requires an <b>Apple TV</b> or <b>HomePod</b> on your home network for dependable remote/away notifications and automations. Combining Apple Home with Halo Web Push / ntfy gives reliable coverage both at home and anywhere.</p>
+    </div>
   </main>
 
   <main class="view" id="view-dev-sensors" data-title="Sensors &amp; Car" data-sub="true">
@@ -822,6 +829,11 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
       </div>
     </div>
     <div class="group-f">Customizes the garage door illustration on the Home screen to match your real door.</div>
+
+    <div class="group-h">Setup Guide</div>
+    <div class="list">
+      <div class="row"><span class="lbl">Don't Show Guide Automatically<small>Suppress the pre-sign-in &amp; first-time guide popup</small></span><label class="switch"><input type="checkbox" id="dontShowGuideToggle" onchange="setDontShowGuide(this.checked)"></label></div>
+    </div>
 
     <div class="group-h admin-only">Customization Preset</div>
     <div class="list admin-only">
@@ -1357,31 +1369,68 @@ function renderReadiness(d) {
   ).join("");
   if (d && d.mqtt_base_topic) put("ghBaseTopic", "text", d.mqtt_base_topic);
 }
+function setDontShowGuide(on) {
+  if (on) localStorage.setItem("halo-guide-dont-show", "1");
+  else localStorage.removeItem("halo-guide-dont-show");
+  if ($("dontShowGuideToggle")) $("dontShowGuideToggle").checked = !!on;
+}
+if ($("dontShowGuideToggle")) $("dontShowGuideToggle").checked = localStorage.getItem("halo-guide-dont-show") === "1";
+
+function _setPreLearn(c) {
+  localStorage.setItem("halo-pre-learn-color", c);
+  if (currentRole === "admin") setLearnColor(c);
+  renderFirstGuide();
+}
+function _setPreDoor(c) {
+  localStorage.setItem("halo-door-color", c);
+  applyDoorColor(c);
+  if (currentRole === "admin") api("/api/settings", { door_color: c }).catch(() => {});
+  renderFirstGuide();
+}
+function _togglePrePref(k) {
+  const p = JSON.parse(localStorage.getItem("halo-pre-prefs") || "{}");
+  p[k] = !p[k];
+  localStorage.setItem("halo-pre-prefs", JSON.stringify(p));
+  renderFirstGuide();
+}
 function renderFirstGuide() {
   const d = S || {};
-  const lc = d.learn_button_color || "purple";
+  const lc = localStorage.getItem("halo-pre-learn-color") || d.learn_button_color || "purple";
   const dc = localStorage.getItem("halo-door-color") || d.door_color || "default";
   const dcName = DOOR_COLOR_NAMES[(dc || "").toLowerCase()] || (dc === "default" ? "Default" : dc);
+  const prefs = JSON.parse(localStorage.getItem("halo-pre-prefs") || "{}");
   const se = d.sensor || {}, mo = d.motion || {}, n = d.notifications || {}, hk = d.homekit || {};
+  const colors = [["purple","#af52de"],["red","#ff3b30"],["orange","#ff9500"],["yellow","#ffcc00"],["green","#34c759"]];
+  const swatches = ["default","#f2f2f7","#3a3a3c","#1d3557","#2d4f3c","#9e3b33","#6e44a8"];
   const steps = [
-    `<h3>1. Setup Readiness</h3>
-     <p>Welcome${currentRole ? " (" + esc(currentRole) + ")" : ""}! Here is your Halo system status:</p>` +
-     _readinessItems(d).map(([k, v, cls]) => `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:.5px solid var(--sep)"><span>${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`).join(""),
-    `<h3>2. Your Customizations</h3>
-     <p>• <b>Opener Learn Button:</b> ${esc(lc)} (${Number(d.frequency_mhz || 315).toFixed(0)} MHz)</p>
-     <p>• <b>Garage Door Color:</b> ${esc(dcName)}</p>
-     <p>• <b>Contact Sensor:</b> ${esc(se.mac ? (se.name || se.mac) : "Not assigned")}</p>
-     <p>• <b>Car / Motion:</b> ${esc(mo.mac ? (mo.name || mo.mac) : "Not assigned")}</p>
-     <p>• <b>Alerts:</b> ${n.enabled ? "Enabled" : "Off"}${n.ntfy !== false ? " (ntfy)" : ""}</p>`,
-    `<h3>3. Smart Home &amp; Security</h3>
-     <p>• <b>Apple Home:</b> ${hk.enabled ? (hk.paired ? "Paired" : "Enabled — Code: " + esc(hk.code || "—")) : "Turn on in Automations tab (zero extra bridge)"}</p>
-     <p>• <b>Google Home:</b> Use local Matterbridge (<code>${esc(d.mqtt_base_topic || "halo/garage")}/...</code>) or Home Assistant MQTT.</p>` +
-     (d.public_domain ? `<p class="warn"><b>Public Domain Active (${esc(d.public_domain)}):</b> Keep HTTPS, Passkeys/PINs, Remote Lock, and contact-sensor Auto-Close safeguards enabled.</p>` : `<p>You can replay this guide anytime from the <b>Guide</b> tab or Sign-In screen.</p>`)
+    `<h3>1. Customize Opener &amp; Door</h3>
+     <p>Pick your ceiling motor's <b>Learn button color</b>:</p>
+     <div class="seg" style="margin-bottom:10px">${colors.map(([k,hex]) => `<button class="${lc===k?"sel":""}" onclick="_setPreLearn('${k}')"><span class="learn-dot" style="background:${hex}"></span>${k[0].toUpperCase()+k.slice(1)}</button>`).join("")}</div>
+     <p>Pick your <b>Garage Door color</b> (${esc(dcName)}):</p>
+     <div class="swatches">${swatches.map(c => `<button class="swatch ${dc.toLowerCase()===c?"sel":""}" onclick="_setPreDoor('${c}')" style="background:${c==="default"?"linear-gradient(135deg,#d1d1d6,#8e8e93)":c}"></button>`).join("")}
+     <label class="swatch-custom"><input type="color" value="${/^#[0-9a-f]{6}$/i.test(dc)?dc:"#636366"}" onchange="_setPreDoor(this.value)">Custom</label></div>`,
+    `<h3>2. Sensors &amp; Smart Home</h3>
+     <p>Select what you plan to use with Halo:</p>
+     <div class="preset-row">
+       <button class="preset-btn" style="${prefs.z2m?"background:var(--blue);color:#fff":""}" onclick="_togglePrePref('z2m')">Zigbee2MQTT (ZBStick-P)</button>
+       <button class="preset-btn" style="${prefs.wyze?"background:var(--blue);color:#fff":""}" onclick="_togglePrePref('wyze')">Wyze Sense</button>
+       <button class="preset-btn" style="${prefs.apple?"background:var(--blue);color:#fff":""}" onclick="_togglePrePref('apple')">Apple Home</button>
+       <button class="preset-btn" style="${prefs.google?"background:var(--blue);color:#fff":""}" onclick="_togglePrePref('google')">Google Home</button>
+       <button class="preset-btn" style="${prefs.notify?"background:var(--blue);color:#fff":""}" onclick="_togglePrePref('notify')">Door Alerts</button>
+     </div>
+     <p style="margin-top:10px;font-size:13px">${currentRole ? `Live: Contact ${se.mac?"Connected":"Not paired"} · Apple Home ${hk.enabled?"On":"Off"} · Alerts ${n.enabled?"On":"Off"}` : "Your choices are saved locally and applied when you sign in."}</p>`,
+    `<h3>3. Ready to ${currentRole ? "Go" : "Sign In"}</h3>
+     <p>• <b>Opener:</b> ${esc(lc)} Learn button</p>
+     <p>• <b>Door Color:</b> ${esc(dcName)}</p>
+     <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;cursor:pointer">
+       <input type="checkbox" ${localStorage.getItem("halo-guide-dont-show")==="1"?"checked":""} onchange="setDontShowGuide(this.checked)"> Don't show this guide automatically
+     </label>` +
+     (d.public_domain ? `<p class="warn" style="margin-top:8px"><b>Public Domain (${esc(d.public_domain)}):</b> Keep HTTPS, Passkeys/PINs &amp; Remote Lock enabled.</p>` : "")
   ];
   fgStep = Math.max(0, Math.min(steps.length - 1, fgStep));
   $("fgBody").innerHTML = steps[fgStep];
   $("fgPrevBtn").hidden = fgStep === 0;
-  $("fgNextBtn").textContent = fgStep === steps.length - 1 ? "Finish" : "Next";
+  $("fgNextBtn").textContent = fgStep === steps.length - 1 ? (currentRole ? "Finish" : "Continue to Sign In") : "Next";
 }
 function openFirstGuide(manual) {
   fgStep = 0;
@@ -1394,6 +1443,7 @@ function stepFirstGuide(delta) {
   renderFirstGuide();
 }
 function dismissFirstGuide() {
+  localStorage.setItem("halo-preguide-seen", "1");
   if (currentRole) {
     localStorage.setItem("halo-guide-seen-" + currentRole, "1");
     if (authInfo) authInfo.guide_seen = true;
@@ -1618,16 +1668,30 @@ function showAuthScreen(info, title, note) {
   $("optGuest").hidden = !(info && info.guest_enabled);
   $("authOverlay").classList.remove("hidden");
   if (setup) showPad("setup");
+  else if (info && localStorage.getItem("halo-preguide-seen") !== "1" && localStorage.getItem("halo-guide-dont-show") !== "1") {
+    openFirstGuide(false);
+  }
 }
 function enterApp(role) {
   padMode = null; padVal = "";
   $("authOverlay").classList.add("hidden");
   applyRole(role);
   go("home");
+  if (role === "admin") {
+    const preLc = localStorage.getItem("halo-pre-learn-color");
+    const preDc = localStorage.getItem("halo-door-color");
+    if (preLc || preDc) {
+      const patch = {};
+      if (preLc) patch.learn_button_color = preLc;
+      if (preDc) patch.door_color = preDc;
+      api("/api/settings", patch).then(() => localStorage.removeItem("halo-pre-learn-color")).catch(() => {});
+    }
+  }
   poll().then(() => {
     connect();
     const seenLocal = localStorage.getItem("halo-guide-seen-" + role) === "1";
-    if (!authInfo.guide_seen && !seenLocal) openFirstGuide(false);
+    const dontShow = localStorage.getItem("halo-guide-dont-show") === "1";
+    if (!authInfo.guide_seen && !seenLocal && !dontShow) openFirstGuide(false);
   });
 }
 async function refreshAuthInfo() {
