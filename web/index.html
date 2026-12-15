@@ -1907,7 +1907,7 @@ async function submitPin() {
   const current = $("pinCur").value.trim(), pin = $("pinNew").value.trim();
   if (!current) return toast("Enter your current PIN", false);
   if (!pin) return toast("Enter a new PIN", false);
-  if (!/^[0-9]{6}$/.test(pin)) return toast("The new PIN must be 6 digits", false);
+  if (!/^([0-9]{4}|[0-9]{6})$/.test(pin)) return toast("The new PIN must be 4 or 6 digits", false);
   if (pin !== $("pinNew2").value.trim()) return toast("The new PINs don't match", false);
   try { await authSend("/api/auth/pin", { current, new: pin }); }
   catch (e) { if (e.code === "auth_required") return needSignIn(); return toast(e.message, false); }
@@ -1925,7 +1925,7 @@ function openGuestSheet() {
 }
 async function submitGuest() {
   const pin = $("guestPin").value.trim();
-  if (!/^[0-9]{6}$/.test(pin)) return toast("The Guest PIN must be 6 digits", false);
+  if (!/^([0-9]{4}|[0-9]{6})$/.test(pin)) return toast("The Guest PIN must be 4 or 6 digits", false);
   try { await authSend("/api/auth/guest", { pin }); } catch (e) { return toast(e.message, false); }
   closeAll();
   authInfo.guest_enabled = true; authInfo.guest_open = false; renderAuthInfo();
