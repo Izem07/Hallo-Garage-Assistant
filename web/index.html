@@ -1116,8 +1116,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
           <svg class="i"><use href="#i-key"/></svg>
         </div>
         <div class="auth-opt-info">
-          <div class="auth-opt-title">Sign in with Passkey <span class="pill-badge">Admin</span></div>
-          <div class="auth-opt-desc">Face ID, Touch ID or device passkey</div>
+          <div class="auth-opt-title">Passkey</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
@@ -1127,8 +1126,7 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
           <svg class="i"><use href="#i-gear"/></svg>
         </div>
         <div class="auth-opt-info">
-          <div class="auth-opt-title">Admin <span class="pill-badge">Full Control</span></div>
-          <div class="auth-opt-desc">All settings, pairing, sensors and radio diagnostics</div>
+          <div class="auth-opt-title">Admin</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
@@ -1138,18 +1136,14 @@ body.guest .admin-only,body:not(.guest) .guest-only{display:none!important}
           <svg class="i"><use href="#i-garage"/></svg>
         </div>
         <div class="auth-opt-info">
-          <div class="auth-opt-title">Guest <span class="pill-badge green">Door &amp; Light</span></div>
-          <div class="auth-opt-desc">Open and close the door, use the light, see live status and get alerts</div>
+          <div class="auth-opt-title">Guest</div>
         </div>
         <svg class="i auth-chev"><use href="#i-chev"/></svg>
       </div>
     </div>
 
     <div class="auth-footer" id="authFooter">
-      Halo checks your PIN on the Pi. Sessions stay signed in until you sign out.
-      <div><button class="btn-text" style="margin-top:10px;font-size:15px" onclick="openFirstGuide(true)">Show Setup Guide</button></div>
-    </div>
-      Your PIN is checked by Halo on the Pi. This device stays signed in until you sign out.
+      <button class="btn-text" style="font-size:15px" onclick="openFirstGuide(true)">Show Guide</button>
     </div>
   </div>
 </div>
@@ -1370,8 +1364,17 @@ function renderReadiness(d) {
   if (d && d.mqtt_base_topic) put("ghBaseTopic", "text", d.mqtt_base_topic);
 }
 function setDontShowGuide(on) {
-  if (on) localStorage.setItem("halo-guide-dont-show", "1");
-  else localStorage.removeItem("halo-guide-dont-show");
+  if (on) {
+    localStorage.setItem("halo-guide-dont-show", "1");
+    localStorage.setItem("halo-preguide-seen", "1");
+    if (currentRole) {
+      localStorage.setItem("halo-guide-seen-" + currentRole, "1");
+      if (authInfo) authInfo.guide_seen = true;
+      api("/api/auth/guide-seen", { seen: true }).catch(() => {});
+    }
+  } else {
+    localStorage.removeItem("halo-guide-dont-show");
+  }
   if ($("dontShowGuideToggle")) $("dontShowGuideToggle").checked = !!on;
 }
 if ($("dontShowGuideToggle")) $("dontShowGuideToggle").checked = localStorage.getItem("halo-guide-dont-show") === "1";
@@ -1433,6 +1436,7 @@ function renderFirstGuide() {
   $("fgNextBtn").textContent = fgStep === steps.length - 1 ? (currentRole ? "Finish" : "Continue to Sign In") : "Next";
 }
 function openFirstGuide(manual) {
+  if (!manual && localStorage.getItem("halo-guide-dont-show") === "1") return;
   fgStep = 0;
   renderFirstGuide();
   openSheet("firstGuide");
